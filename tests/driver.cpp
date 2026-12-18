@@ -67,6 +67,7 @@ static void simulate(FILE *log, const ss_bus *bus, unsigned windows) {
     }
 }
 
+#include "bus_stress.h"
 int main(int argc, char **argv) {
     ss_bus bus={nullptr, read32, write32};
     ss_sample s={};
@@ -112,6 +113,7 @@ int main(int argc, char **argv) {
     REQUIRE(ss_capture(&bus,true,&s) && s.frame_error==1 && !s.timed_out);
     REQUIRE(ss_emit(log,&s));
     REQUIRE(std::fclose(log)==0);
+    stress_bus();
     dut.final();
     std::puts("PASS C driver against RTL, fault acknowledgement and read recovery");
 }

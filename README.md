@@ -14,7 +14,7 @@ The graph shows transfer, stall and idle fractions over each captured window. Av
 
 ## VS Code quick start
 
-On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect nine PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
+On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect ten PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
 
 Start with [the tap](rtl/axis_monitor.sv), then [the register interface](rtl/axis_monitor_axil.sv) and [its test](tests/tb_axil.sv).
 
@@ -190,3 +190,7 @@ Synthesize [stream_selftest](examples/stream_selftest.sv) with rtl/axis_monitor.
 | 3 | Flip a data bit | 4 | 4 |
 
 Run all four modes. If done is high and passed is low, record the mode and output values. This exercises the passive tap with internal stimuli only. It does not validate a customer pipeline, AXI-Lite bus, signal integrity or physical timing. The automated test repeats 256 simulations and checks reset during an active run.
+
+## AXI-Lite stress test
+
+The driver test also runs 50,000 deterministic randomized bus cycles against a reference model of the configuration registers. It varies byte strobes, channel arrival order and response stalls, inserts resets, checks invalid address responses and compares same-edge reads to the old value. The seed is fixed in tests/bus_stress.h for repeatability. The assertions target this wrapper's latency and one-outstanding policy.
