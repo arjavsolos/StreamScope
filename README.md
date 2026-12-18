@@ -203,3 +203,7 @@ Run all four modes. If done is high and passed is low, record the mode and outpu
 ## AXI-Lite stress test
 
 The driver test also runs 50,000 deterministic randomized bus cycles against a reference model of the configuration registers. It varies byte strobes, channel arrival order and response stalls, inserts resets, checks invalid address responses and compares same-edge reads to the old value. The seed is fixed in tests/bus_stress.h for repeatability. The assertions target this wrapper's latency and one-outstanding policy.
+
+## Export a standalone report
+
+Run `python3 dashboard/export.py build/quick.jsonl StreamScope-Demo.html --simulated` after the driver test. Open the resulting HTML file in a browser. Select samples 4, 7 and 10 to inspect the injected events. Omit --simulated for a real capture. The exporter embeds the last 100 validated samples within the last 64 KiB. It rejects partial final lines and existing destinations. The file includes measured counters and fault flags, so review it before sharing.

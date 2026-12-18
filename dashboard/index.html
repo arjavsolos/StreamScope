@@ -36,7 +36,8 @@ small{display:block;color:#47606b}em{font-style:normal;color:#006b61}label{font-
 </div></main>
 <script>
 const el=id=>document.getElementById(id);
-const offline=location.protocol==='file:';
+const recording=null;
+const offline=!!recording||location.protocol==='file:';
 let rows=[],selected=0,paused=false,demo=false,stamp='',lastUpdate=0,busy=false;
 const number=x=>x.toLocaleString('en-US');
 const alertFlag=s=>s.fault||s.frame_error||s.timed_out||s.saturated;
@@ -114,6 +115,12 @@ if(offline){
  el('mode').textContent='OFFLINE REPLAY';
  el('open').hidden=false;
  el('status').textContent='Choose results/snapshots.jsonl for the four simulated examples or open a JSONL recording.';
+ if(recording){
+   rows=recording.map(validate);
+   el('mode').textContent='SAVED RECORDING';
+   el('status').textContent=rows.length+' embedded snapshots. Select an orange marker to inspect an alert.';
+   selected=Math.max(0,rows.findIndex(alertFlag));draw();
+ }
  el('file').onchange=async e=>{
    const file=e.target.files[0];if(!file)return;
    el('file').disabled=true;
@@ -123,7 +130,7 @@ if(offline){
      if(file.size>65536)lines.shift();
      const loaded=lines.filter(x=>x.trim()).slice(-100).map(x=>validate(JSON.parse(x)));
      if(!loaded.length)throw Error('Empty');
-     rows=loaded;selected=0;
+     rows=loaded;selected=0;el('mode').textContent='OFFLINE REPLAY';
      el('status').textContent=file.name+' • '+rows.length+' snapshots loaded locally from the end of the file.';
      draw();
    }catch(e){

@@ -2,6 +2,7 @@ import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
 import json
+from export import export
 from run import DEMO, read_tail, sample
 
 
@@ -13,6 +14,20 @@ class ViewerTest(unittest.TestCase):
                        dict(bytes=2**32), dict(first_cycle=0), dict(frame_error=3)):
             with self.assertRaises(ValueError):
                 sample(json.dumps({**rows[0], **change}))
+
+    def test_export(self):
+        with TemporaryDirectory() as d:
+            dest = Path(d) / "capture.html"
+            self.assertEqual(export(DEMO, dest, True), 4)
+            output = dest.read_text(encoding="utf-8")
+            self.assertIn('const recording=[{', output)
+            self.assertNotIn(str(DEMO), output)
+            with self.assertRaises(FileExistsError):
+                export(DEMO, dest)
+            bad = Path(d) / "bad.jsonl"
+            bad.write_bytes(DEMO.read_bytes() + b'{')
+            with self.assertRaises(ValueError):
+                export(bad, Path(d) / "incomplete.html")
 
     def test_tail(self):
         line = DEMO.read_bytes().splitlines()[0]
