@@ -1,0 +1,6 @@
+read_verilog -formal -sv rtl/axis_monitor.sv formal/monitor.sv
+prep -top proof -flatten
+async2sync
+chformal -lower
+opt_clean
+sat -verify -prove-asserts -set-assumes -seq 12 -show-inputs -show-regs

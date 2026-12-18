@@ -12,7 +12,7 @@ The graph shows transfer, stall and idle fractions over each captured window. Av
 
 ## VS Code quick start
 
-On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect seven PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
+On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect eight PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
 
 Start with [the tap](rtl/axis_monitor.sv), then [the register interface](rtl/axis_monitor_axil.sv) and [its test](tests/tb_axil.sv).
 
@@ -88,7 +88,7 @@ Use a same-clock logic analyzer or capture the outputs together in user register
 
 ## Test method and next experiment
 
-tests/tb.sv drives each sample before the rising edge. verify.py compares nine RTL outputs on every edge with an independent Python model. Cases include legal stalls, partial transfers, withdrawn VALID, changing data and control, clear, reset, long runs, saturation at narrow widths and seeded random traffic. No four-state X/Z analysis, formal proof, board measurements or full protocol certification.
+tests/tb.sv drives each sample before the rising edge. verify.py compares nine RTL outputs on every edge with an independent Python model. Cases include legal stalls, partial transfers, withdrawn VALID, changing data and control, clear, reset, long runs, saturation at narrow widths and seeded random traffic. No four-state X/Z analysis, unbounded proof, board measurements or full protocol certification.
 
 Try replacing x(41) with x(40) in verify.py and rerun. In the 32-bit demo CSV the first fault should move to cycle 9 with code 2 because LAST changes. Restore the sample afterward. The next engineering target is a real FPGA timing and utilization report.
 
@@ -167,3 +167,7 @@ The generator produces 60 independent measurement windows about 1.2 seconds apar
 | Others | Legal backpressure |
 
 Each sample passes through RTL counters, simulated AXI-Lite reads, the C driver and the JSON exporter. The driver test runs the first 12 windows without presentation delays and checks each result before writing it.
+
+## Bounded verification
+
+Run `bash proof.sh` to compare the passive monitor with a symbolic reference in Yosys. This checks nine reported values across a 12-step, two-state, single-clock model. The first step requires reset. Thereafter data, strobes, reset, clear, ready and valid are unconstrained. The reference uses wider arithmetic and clips each result before comparing it to the DUT. Two byte lanes and three-bit counters make partial beats and overflow reachable within the bound. Results are in build/proof.log. The proof covers this reduced configuration only. It does not establish correctness for every parameter or arbitrary trace length.
