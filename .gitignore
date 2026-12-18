@@ -1,0 +1,7 @@
+build/
+.venv/
+__pycache__/
+PILOT.md
+.env
+*.vcd
+*.fst
