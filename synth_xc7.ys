@@ -1,0 +1,15 @@
+read_verilog -sv rtl/axis_monitor.sv rtl/axis_monitor_axil.sv
+synth_xilinx -flatten -family xc7 -top axis_monitor_axil -noiopad -noclkbuf -run begin:map_luts
+# Standard ABC mapping avoids ABC9 subprocess issues with WebAssembly.
+opt_expr -mux_undef -noclkinv
+abc -lut 6
+clean
+techmap -map +/xilinx/lut_map.v -map +/xilinx/cells_map.v -D LUT_WIDTH=6
+xilinx_dffopt
+opt_lut_ins -tech xilinx
+clean
+hierarchy -check
+check -assert
+blackbox =A:whitebox
+stat -tech xilinx
+log XC7_COMPLETE

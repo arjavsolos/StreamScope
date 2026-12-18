@@ -81,3 +81,9 @@ Use a same-clock logic analyzer or capture the outputs together in user register
 tests/tb.sv drives each sample before the rising edge. verify.py compares nine RTL outputs on every edge with an independent Python model. Cases include legal stalls, partial transfers, withdrawn VALID, changing data and control, clear, reset, long runs, saturation at narrow widths and seeded random traffic. No four-state X/Z analysis, formal proof, board measurements or full protocol certification.
 
 Try replacing x(41) with x(40) in verify.py and rerun. In the 32-bit demo CSV the first fault should move to cycle 9 with code 2 because LAST changes. Restore the sample afterward. The next engineering target is a real FPGA timing and utilization report.
+
+## Xilinx 7-series resource estimate
+
+After installing the tools, run **StreamScope: Estimate 7-series resources** in VS Code or `bash estimate.sh`. The task checks for a completed run and saves the full report in `build/xc7.log`.
+
+The default 32-bit AXI-Lite wrapper and stream monitor mapped to 314 LUT2–LUT6 primitives, 575 FDREs, 50 CARRY4s and 279 inverters using Yosys 0.72 with six-input ABC mapping. Clock and I/O buffers are excluded. These are pre-placement cell counts. Actual FPGA utilization and clock speed require a device-specific implementation.

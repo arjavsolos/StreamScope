@@ -5,15 +5,32 @@
       "label": "StreamScope: Install simulator and synthesis tools",
       "type": "process",
       "command": "bash",
-      "args": ["-c", "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt"],
+      "args": [
+        "-c",
+        "python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt"
+      ],
       "problemMatcher": []
     },
     {
       "label": "StreamScope: Verify and synthesize",
       "type": "process",
       "command": "bash",
-      "args": ["check.sh"],
-      "group": {"kind": "build", "isDefault": true},
+      "args": [
+        "check.sh"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Estimate 7-series resources",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "estimate.sh"
+      ],
       "problemMatcher": []
     }
   ]
