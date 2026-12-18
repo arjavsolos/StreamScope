@@ -16,3 +16,4 @@ tail -28 build/synthesis.log
 build/pair/Vtb_pair
 yowasp-yosys -p 'read_verilog -sv ip/axis_pair.sv; synth -top axis_pair; check -assert; log PAIR_COMPLETE' >build/pair-synthesis.log
 grep -qx PAIR_COMPLETE build/pair-synthesis.log
+python3 dashboard/test_viewer.py

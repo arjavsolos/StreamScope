@@ -1,0 +1,102 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StreamScope | Snapshot monitor</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;margin:0;color:#172c35;background:#f1f4f4}
+header{background:#112c36;color:white}main,nav{width:min(1100px,92%);margin:auto}nav,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{padding:17px 0}nav strong{font-size:21px;letter-spacing:-.8px}nav span{color:#9ce6d6;font:13px monospace}
+h1{font-size:clamp(26px,4vw,40px);letter-spacing:-1.4px;margin:0}main{padding:32px 0}
+h2{font-size:20px;margin:0 0 8px}p{margin:4px 0;color:#46606b}
+button{font:inherit;border:1px solid #bbcbd0;border-radius:6px;background:white;color:inherit;cursor:pointer;padding:7px 16px}
+button:focus-visible,button:hover{outline:2px solid #007d72}button:disabled{opacity:.4;cursor:default}
+#status{margin:12px 0 20px;font-size:14px}
+article,section{background:white;border:1px solid #dae3e5;border-radius:12px;padding:20px}
+#metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0}
+article span{color:#49636c;font-size:14px}article strong{display:block;font-size:clamp(18px,3vw,30px);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#diagnosis{border-left:5px solid #188574}#diagnosis.warn{background:#fff6e8;border-color:#d46722}
+#track{display:flex;gap:3px;align-items:stretch;overflow-x:auto;padding:6px 3px 12px}
+#track button{min-width:26px;flex:1;position:relative;height:132px;padding:0;border:0;background:#edf2f4;display:flex;flex-direction:column-reverse;overflow:hidden}
+#track button[aria-pressed=true]{outline:2px solid #132d35}#track i{display:block;width:100%}
+#track b{position:absolute;top:4px;left:6px;color:#762605;background:#ffe7c6;border-radius:5px;padding:0 4px}
+small{display:block;color:#47606b}em{font-style:normal;color:#006b61}label{font-size:14px}footer{margin-top:14px;font-size:14px}
+@media(max-width:680px){#metrics{grid-template-columns:repeat(2,1fr)}section,article{padding:14px}}
+</style>
+<header><nav><strong>StreamScope</strong><span id="mode">CONNECTING</span></nav></header>
+<main><div class="bar"><h1>Stream health</h1><button id="pause">Pause updates</button></div>
+<p id="status" role="status">Loading snapshots…</p>
+<div id="report" hidden>
+<section id="diagnosis"><h2 id="title"></h2><div id="detail"></div></section>
+<div id="metrics"></div>
+<section><div class="bar"><h2>Clock cycles by snapshot</h2><small><em>■ Transferred</em>　<span style="color:#ad4b11">■ Stalled</span>　□ Idle</small></div>
+<p id="summary"></p><div id="track"></div>
+<div class="bar"><button id="prev">← Previous</button><b id="position"></b><button id="next">Next →</button></div>
+</section>
+<footer>Each column covers a single measurement window. Windows may overlap. Select a column to inspect it. An exclamation mark indicates an alert or clipped counter.</footer>
+</div></main>
+<script>
+const el=id=>document.getElementById(id);
+let rows=[],selected=0,paused=false,demo=false,stamp='',lastUpdate=0,busy=false;
+const number=x=>x.toLocaleString('en-US');
+const alertFlag=s=>s.fault||s.frame_error||s.timed_out||s.saturated;
+function draw(){
+ const s=rows[selected]; if(!s)return;
+ el('report').hidden=false;
+ const reasons=[];
+ if(s.fault){
+   const problems=[];
+   if(s.fault&1)problems.push('VALID withdrawn');
+   if(s.fault&2)problems.push('KEEP or LAST changed');
+   if(s.fault&4)problems.push('active data changed');
+   reasons.push('Handshake fault at cycle '+number(s.first_cycle)+' — '+problems.join(', ')+'.');
+ }
+ if(s.timed_out)reasons.push('Stall limit reached. Check downstream readiness.');
+ if(s.frame_error)reasons.push(s.frame_error===1?'Packet ended early.':'LAST missing on the expected beat.');
+ if(s.saturated)reasons.push('Counter clipped. Shorten the window. Rates are hidden.');
+ el('diagnosis').classList.toggle('warn',!!reasons.length);
+ el('title').textContent=reasons.length?'Review this snapshot':'No recorded alerts';
+ el('detail').textContent=reasons.join(' ')||'No monitored fault or threshold event was recorded in this window.';
+ const ratio=n=>s.cycles&&!s.saturated?(100*n/s.cycles).toFixed(1)+'%':'—';
+ const items={'Cycles':s.cycles,'Accepted beats':s.beats,'Bytes':s.bytes,'Packet ends':s.packets,'Stall cycles':s.stalls,'Longest stall':s.longest_stall,'Transfer share':ratio(s.beats),'Stall share':ratio(s.stalls)};
+ el('metrics').replaceChildren();
+ for(const [name,value] of Object.entries(items)){
+   const box=document.createElement('article'),label=document.createElement('span'),n=document.createElement('strong');
+   label.textContent=name;n.textContent=number(value);box.append(label,n);el('metrics').append(box);
+ }
+ el('track').replaceChildren();
+ rows.forEach((r,i)=>{
+   const btn=document.createElement('button');
+   btn.setAttribute('aria-label','Snapshot '+(i+1));btn.setAttribute('aria-pressed',i===selected);
+   btn.onclick=()=>choose(i);
+   if(r.saturated)btn.style.background='#ced4dd';
+   else if(r.cycles)for(const [v,color] of [[r.beats,'#158574'],[r.stalls,'#ee9854']]){
+     const bar=document.createElement('i');bar.style.height=(100*v/r.cycles)+'%';bar.style.background=color;btn.append(bar);
+   }
+   if(alertFlag(r)){const flag=document.createElement('b');flag.textContent='!';btn.append(flag);}
+   el('track').append(btn);
+ });
+ el('summary').textContent=demo?'Four independent simulations from the C driver test.':'Most recent complete records, oldest first.';
+ el('position').textContent=(selected+1)+' / '+rows.length;
+ el('prev').disabled=!selected;el('next').disabled=selected===rows.length-1;
+ el('track').children[selected].scrollIntoView({block:'nearest',inline:'nearest'});
+}
+function choose(i){if(!demo){paused=true;el('pause').textContent='Follow latest';el('status').textContent='Paused on a saved snapshot.'}selected=i;draw()}
+el('prev').onclick=()=>choose(selected-1);el('next').onclick=()=>choose(selected+1);
+el('pause').onclick=()=>{paused=!paused;el('pause').textContent=paused?'Follow latest':'Pause updates';if(paused)el('status').textContent='Updates paused.';else{stamp='';refresh()}};
+async function refresh(){
+ if(paused||busy)return;
+ busy=true;
+ try{
+  const response=await fetch('/samples',{cache:'no-store',signal:AbortSignal.timeout(3000)});
+  const result=await response.json();if(paused)return;
+  if(result.error)throw Error(result.error);
+  demo=result.demo;el('mode').textContent=demo?'SIMULATION REPLAY':'LOCAL FILE';el('pause').hidden=demo;
+  if(!result.rows.length){el('report').hidden=true;stamp='';el('status').textContent='Waiting for a complete record.';return}
+  if(stamp!==result.stamp){
+    rows=result.rows;stamp=result.stamp;lastUpdate=Date.now();selected=demo?0:rows.length-1;draw();
+  }
+  el('status').textContent=demo?'Recorded AXI4-Lite snapshots • simulated hardware':(result.partial?'Awaiting a complete line. ':'')+'File unchanged for '+Math.round((Date.now()-lastUpdate)/1000)+' s since observed.';
+ }catch(e){if(!paused){stamp='';el('report').hidden=true;el('status').textContent='Source unavailable. '+e.message}}
+ finally{busy=false}
+}
+refresh(); setInterval(()=>{if(!demo)refresh()},1000);
+</script></html>

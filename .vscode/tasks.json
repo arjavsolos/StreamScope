@@ -32,6 +32,15 @@
         "estimate.sh"
       ],
       "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: View snapshots",
+      "type": "process",
+      "command": "python3",
+      "args": [
+        "dashboard/run.py"
+      ],
+      "problemMatcher": []
     }
   ]
 }

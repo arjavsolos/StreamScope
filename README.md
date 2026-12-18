@@ -2,6 +2,14 @@
 
 A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Lite wrapper lets a processor read a frozen measurement while new traffic continues. Simulation and generic synthesis only. No board timing results yet.
 
+## Try the dashboard
+
+From the repository root run `python3 dashboard/run.py` (Windows also supports `py dashboard/run.py`) or use the VS Code **StreamScope: View snapshots** task in Linux or WSL. Open http://127.0.0.1:8765 and step through the four simulated captures. Only Python 3.10+ and a modern browser are needed. Stop with Ctrl+C.
+
+For a live local file, run `python3 dashboard/run.py --file path/to/capture.jsonl`. Have one producer append and flush a complete snapshot per line using sw/telemetry.h. The page polls once per second and displays up to 100 complete samples in the final 64 KiB. Select an earlier sample to pause and choose Follow latest to resume. The file must be on the server machine. The viewer does not communicate directly with an FPGA or send anything to external services. It listens only on loopback. Use it on a trusted machine.
+
+The graph shows transfer, stall and idle fractions over each captured window. Avoid adding overlapping samples together. Run `python3 dashboard/test_viewer.py` to check input parsing.
+
 ## VS Code quick start
 
 On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect seven PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
