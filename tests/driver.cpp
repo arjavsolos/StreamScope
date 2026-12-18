@@ -48,6 +48,9 @@ int main() {
     fail_at=-1;
     REQUIRE(ss_read_snapshot(&bus,&s) && s.cycles>5 && s.fault==SS_DATA_CHANGED);
     REQUIRE(ss_capture(&bus,false,&s) && s.fault==0 && s.beats==0);
+    REQUIRE(ss_set_stall_limit(&bus, 1));
+    dut.tvalid=1; dut.tready=0; tick();
+    REQUIRE(dut.fault_irq && ss_capture(&bus,true,&s) && s.timed_out && !s.fault);
     dut.final();
     std::puts("PASS C driver against RTL, fault acknowledgement and read recovery");
 }

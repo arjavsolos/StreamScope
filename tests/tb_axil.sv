@@ -23,7 +23,7 @@ module tb_axil;
         awvalid=0; wvalid=0; awaddr=255; wdata=0; wstrb=0;
         tick();
         repeat (3) begin
-            if (!bvalid || awready || wready || bresp!=(a==0 ? 0 : 2)) $fatal;
+            if (!bvalid || awready || wready || bresp!=((a==0 || a==44) ? 0 : 2)) $fatal;
             tick();
         end
         bready=1; tick(); bready=0;
@@ -42,7 +42,7 @@ module tb_axil;
     endtask
     initial begin
         tick(); reset_n=1;
-        check_read(4,0,0); check_read(40,'h201,0);
+        check_read(4,0,0); check_read(40,'h202,0);
         write_cmd(0,2,1,1);
         // Four active edges after clear while the response is held/accepted.
         tvalid=1; tdata=10; tkeep=15; tick(); tick();
@@ -69,10 +69,28 @@ module tb_axil;
         if (fault_irq) $fatal(1,"clear failed");
         tvalid=1; tick(); tlast=0; tick();
         if (!fault_irq) $fatal(1,"missed LAST fault");
-        awvalid=1; tick(); awvalid=0; reset_n=0; tick(); reset_n=1;
+        awvalid=1; tick(); awvalid=0; reset_n=0; tvalid=0; tick(); reset_n=1;
         check_read(4,0,0);
         if (fault_irq || !awready || !wready) $fatal;
-        $display("PASS fault IRQ, AXI-Lite snapshots, split writes, strobes, stalls, errors and reset");
+        check_read(44,0,0);
+        write_cmd(44,32'h103,3,2); check_read(44,259,0);
+        write_cmd(44,0,2,1); check_read(44,3,0);
+        write_cmd(44,0,12,0); check_read(44,3,0);
+        tvalid=1; tready=0; tick(); tick();
+        tready=1; tick(); tready=0; tick(); tick();
+        if (fault_irq) $fatal(1,"nonconsecutive stalls");
+        tick();
+        if (!fault_irq) $fatal(1,"timeout missed");
+        tready=1; tick(); tvalid=0;
+        write_cmd(44,0,3,1);
+        if (!fault_irq) $fatal(1,"config erased pending timeout");
+        write_cmd(0,3,1,0); check_read(4,48,0);
+        if (fault_irq) $fatal(1,"timeout not cleared");
+        tvalid=1; tready=0; repeat(10) tick();
+        if (fault_irq) $fatal(1,"disabled timeout");
+        reset_n=0; tvalid=0; tick(); reset_n=1;
+        check_read(4,0,0);
+        $display("PASS timeout, fault IRQ, AXI-Lite snapshots, split writes, strobes, stalls, errors and reset");
         $finish;
     end
 endmodule

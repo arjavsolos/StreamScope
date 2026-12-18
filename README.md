@@ -1,4 +1,4 @@
-# StreamScope 0.2.1 | AXI4-Stream monitor
+# StreamScope 0.2.2 | AXI4-Stream monitor
 
 A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Lite wrapper lets a processor read a frozen measurement while new traffic continues. Simulation and generic synthesis only. No board timing results yet.
 
@@ -15,7 +15,7 @@ Use axis_monitor_axil with a shared clock and synchronous active-low reset. Conn
 | Offset | Access | Meaning |
 |---|---|---|
 | 0x00 | W, reads zero | Bit 0 captures, bit 1 clears live counters. Requires WSTRB[0]. |
-| 0x04 | R | Bit 4 snapshot valid, bit 3 saturation, bits 2–0 first fault |
+| 0x04 | R | Bit 5 timeout, bit 4 snapshot valid, bit 3 saturation, bits 2–0 first fault |
 | 0x08 | R | Cycles |
 | 0x0C | R | Bytes |
 | 0x10 | R | Accepted packet ends |
@@ -24,7 +24,8 @@ Use axis_monitor_axil with a shared clock and synchronous active-low reset. Conn
 | 0x1C | R | First fault mask |
 | 0x20 | R | First fault cycle |
 | 0x24 | R | Accepted beats |
-| 0x28 | R | Version 0x00000201 |
+| 0x28 | R | Version 0x00000202 |
+| 0x2C | RW | Stall limit in consecutive clock cycles, low 16 bits |
 
 Write 1 to offset 0 and wait for OKAY. Read status and the counters. Each value reflects state immediately before the command executes. Write 2 to clear live state only, or 3 to capture then clear. Clear skips the command edge and forgets pending transfers. Snapshot-only operation avoids that gap. Reset invalidates the snapshot. Unmapped, misaligned and read-only writes return SLVERR, as do invalid reads. The wrapper uses fixed 32-bit counters.
 
@@ -86,11 +87,11 @@ Try replacing x(41) with x(40) in verify.py and rerun. In the 32-bit demo CSV th
 
 After installing the tools, run **StreamScope: Estimate 7-series resources** in VS Code or `bash estimate.sh`. The task checks for a completed run and saves the full report in `build/xc7.log`.
 
-The default 32-bit AXI-Lite wrapper and stream monitor mapped to 314 LUT2–LUT6 primitives, 575 FDREs, 50 CARRY4s and 279 inverters using Yosys 0.72 with six-input ABC mapping. Clock and I/O buffers are excluded. These are pre-placement cell counts. Actual FPGA utilization and clock speed require a device-specific implementation.
+The v0.2.1 default 32-bit AXI-Lite wrapper and stream monitor mapped to 314 LUT2–LUT6 primitives, 575 FDREs, 50 CARRY4s and 279 inverters using Yosys 0.72 with six-input ABC mapping. Clock and I/O buffers are excluded. These are pre-placement cell counts. Actual FPGA utilization and clock speed require a device-specific implementation.
 
 ## Fault interrupt
 
-The wrapper output `fault_irq` is active high. It asserts after the first monitored fault edge, even if software has never requested a snapshot. Connect it to a same-clock, level-sensitive interrupt input or leave it open. Normal stalls and counter saturation do not trigger it.
+The wrapper output `fault_irq` is active high. It asserts after the first monitored fault edge, even if software has never requested a snapshot. Connect it to a same-clock, level-sensitive interrupt input or leave it open. Counter saturation alone does not trigger it. Stalls raise the interrupt only at a configured limit.
 
 To service an interrupt, write 3 to CONTROL and wait for the write response. This preserves the fault in the snapshot and clears live counters and the interrupt. Read STATUS and FIRST_FAULT_CYCLE before requesting another capture. A new fault can raise the line again during those reads. Recheck the line before returning. Snapshot alone does not acknowledge the interrupt. Clear alone discards the live evidence. The synchronous clear edge is excluded from measurement.
 
@@ -109,3 +110,9 @@ bool service_fault(const ss_bus *bus, ss_sample *sample) {
 Use false instead of true to capture without clearing. Only consume the output when the call succeeds. If a register read fails after a successful capture command, retry with ss_read_snapshot(bus, sample) before any new capture. An uncertain write outcome means a snapshot may be stale. Confirm the command completed before relying on it.
 
 Run `bash driver_test.sh` for the C99 syntax check and the C++ integration harness. It drives the Verilated wrapper through bus transactions, injects a stalled payload change, checks the interrupt and all reported metrics, then injects a failed final read and recovers the saved sample. The test uses simulated bus callbacks. No physical board or OS-specific driver is required.
+
+## Stall watchdog
+
+Set the low 16 bits at 0x2C or call `ss_set_stall_limit(&bus, 256)`. Zero disables the watchdog and is the reset default. Each effective configuration write starts a fresh countdown on the following clock. A run of N consecutive TVALID cycles without TREADY raises the shared interrupt on cycle N. An accepted beat or idle cycle breaks the run. This is a user-defined performance alarm. AXI permits prolonged backpressure.
+
+Snapshot STATUS bit 5 and `ss_sample.timed_out` preserve this event independently of the protocol fault code. Reprogramming the limit does not acknowledge it. Clear live state to rearm while retaining the configured limit. Reset also disables the limit. Clear during a continuing stall restarts the countdown.
