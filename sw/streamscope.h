@@ -12,7 +12,7 @@ typedef struct {
 
 typedef struct {
     uint32_t cycles, bytes, packets, stalls, longest_stall, first_cycle, beats;
-    uint8_t fault;
+    uint8_t fault, frame_error;
     bool saturated, timed_out;
 } ss_sample;
 
@@ -25,6 +25,7 @@ static inline bool ss_read_snapshot(const ss_bus *bus, ss_sample *out) {
     ss_sample s;
     if (!bus->read32(bus->ctx, 4, &status) || !(status & 16u)) return false;
     s.fault = (uint8_t)(status & 7u);
+    s.frame_error = (uint8_t)((status >> 6) & 3u);
     s.timed_out = (status & 32u) != 0;
     s.saturated = (status & 8u) != 0;
     if (!bus->read32(bus->ctx, 0x08, &s.cycles) ||
@@ -40,6 +41,10 @@ static inline bool ss_read_snapshot(const ss_bus *bus, ss_sample *out) {
 
 static inline bool ss_set_stall_limit(const ss_bus *bus, uint16_t cycles) {
     return bus->write32(bus->ctx, 0x2c, cycles);
+}
+
+static inline bool ss_set_packet_length(const ss_bus *bus, uint16_t beats) {
+    return bus->write32(bus->ctx, 0x30, beats);
 }
 
 static inline bool ss_capture(const ss_bus *bus, bool clear_live, ss_sample *out) {

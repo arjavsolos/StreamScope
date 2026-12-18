@@ -20,13 +20,16 @@ module axis_monitor_axil #(parameter integer BYTES=4) (
     logic [1:0] lanes;
     wire [1:0] command=lanes[0] ? payload[1:0] : 2'b0;
     logic timed_out, saved_timeout;
+    logic [15:0] packet_length, packet_index;
+    logic [1:0] frame_error, saved_frame_error;
+    logic overdue;
     logic [31:0] snapshot [0:7];
     logic captured;
     wire [31:0] live [0:7];
     wire [2:0] fault;
     wire clipped;
     // Level interrupt from sticky live state, independent of snapshots.
-    assign fault_irq = |fault || timed_out;
+    assign fault_irq = |fault || timed_out || (|frame_error);
     assign live[0]={28'b0,clipped,fault};
     wire execute=have_addr && have_data;
     wire control=execute && addr==0;
@@ -48,6 +51,32 @@ module axis_monitor_axil #(parameter integer BYTES=4) (
             else if (stall_limit!=0 && !timed_out) begin
                 consecutive<=consecutive+1'b1;
                 if (consecutive==stall_limit-1'b1) timed_out<=1;
+            end
+        end
+    end
+
+    wire set_length=execute && addr==8'h30;
+    wire accepted=tvalid && tready;
+    wire expected_end=(packet_index==packet_length-1'b1);
+    // Check a fixed packet size. After an overdue LAST wait for a real boundary.
+    always @(posedge clk) begin
+        if (!reset_n) begin
+            packet_length<=0; packet_index<=0; overdue<=0;
+            frame_error<=0; saved_frame_error<=0;
+        end else begin
+            if (control && command[0]) saved_frame_error<=frame_error;
+            if (set_length && lanes[0]) packet_length[7:0]<=payload[7:0];
+            if (set_length && lanes[1]) packet_length[15:8]<=payload[15:8];
+            if (clear || (set_length && |lanes)) begin
+                packet_index<=0; overdue<=0;
+                if (clear) frame_error<=0;
+            end else if (accepted && packet_length!=0) begin
+                if (!overdue && frame_error==0 && tlast!=expected_end)
+                    frame_error<=tlast ? 2'b01 : 2'b10;
+                if (tlast) begin
+                    packet_index<=0; overdue<=0;
+                end else if (expected_end) overdue<=1;
+                else packet_index<=packet_index+1'b1;
             end
         end
     end
@@ -82,7 +111,7 @@ module axis_monitor_axil #(parameter integer BYTES=4) (
             if (execute) begin
                 have_addr<=0; have_data<=0;
                 bvalid<=1;
-                bresp<=(control || set_limit) ? 2'b00 : 2'b10;
+                bresp<=(control || set_limit || set_length) ? 2'b00 : 2'b10;
                 // Capture before clear so software can close a measurement window.
                 if (control && command[0]) begin
                     captured<=1;
@@ -94,7 +123,7 @@ module axis_monitor_axil #(parameter integer BYTES=4) (
                 rvalid<=1; rresp<=0;
                 case(araddr)
                     8'h00: rdata<=0;
-                    8'h04: rdata<={26'b0,saved_timeout,captured,snapshot[0][3:0]};
+                    8'h04: rdata<={24'b0,saved_frame_error,saved_timeout,captured,snapshot[0][3:0]};
                     8'h08: rdata<=snapshot[1];
                     8'h0c: rdata<=snapshot[2];
                     8'h10: rdata<=snapshot[3];
@@ -103,7 +132,8 @@ module axis_monitor_axil #(parameter integer BYTES=4) (
                     8'h1c: rdata<={29'b0,snapshot[0][2:0]};
                     8'h20: rdata<=snapshot[6];
                     8'h24: rdata<=snapshot[7];
-                    8'h28: rdata<=32'h0000_0202;
+                    8'h28: rdata<=32'h0000_0203;
+                    8'h30: rdata<={16'b0,packet_length};
                     8'h2c: rdata<={16'b0,stall_limit};
                     default: begin rdata<=0; rresp<=2'b10; end
                 endcase

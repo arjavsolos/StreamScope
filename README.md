@@ -1,4 +1,4 @@
-# StreamScope 0.2.2 | AXI4-Stream monitor
+# StreamScope 0.2.3 | AXI4-Stream monitor
 
 A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Lite wrapper lets a processor read a frozen measurement while new traffic continues. Simulation and generic synthesis only. No board timing results yet.
 
@@ -15,7 +15,7 @@ Use axis_monitor_axil with a shared clock and synchronous active-low reset. Conn
 | Offset | Access | Meaning |
 |---|---|---|
 | 0x00 | W, reads zero | Bit 0 captures, bit 1 clears live counters. Requires WSTRB[0]. |
-| 0x04 | R | Bit 5 timeout, bit 4 snapshot valid, bit 3 saturation, bits 2–0 first fault |
+| 0x04 | R | Bits 7–6 framing, bit 5 timeout, bit 4 snapshot valid, bit 3 saturation, bits 2–0 first fault |
 | 0x08 | R | Cycles |
 | 0x0C | R | Bytes |
 | 0x10 | R | Accepted packet ends |
@@ -24,8 +24,9 @@ Use axis_monitor_axil with a shared clock and synchronous active-low reset. Conn
 | 0x1C | R | First fault mask |
 | 0x20 | R | First fault cycle |
 | 0x24 | R | Accepted beats |
-| 0x28 | R | Version 0x00000202 |
+| 0x28 | R | Version 0x00000203 |
 | 0x2C | RW | Stall limit in consecutive clock cycles, low 16 bits |
+| 0x30 | RW | Expected packet length in accepted beats, low 16 bits |
 
 Write 1 to offset 0 and wait for OKAY. Read status and the counters. Each value reflects state immediately before the command executes. Write 2 to clear live state only, or 3 to capture then clear. Clear skips the command edge and forgets pending transfers. Snapshot-only operation avoids that gap. Reset invalidates the snapshot. Unmapped, misaligned and read-only writes return SLVERR, as do invalid reads. The wrapper uses fixed 32-bit counters.
 
@@ -116,3 +117,9 @@ Run `bash driver_test.sh` for the C99 syntax check and the C++ integration harne
 Set the low 16 bits at 0x2C or call `ss_set_stall_limit(&bus, 256)`. Zero disables the watchdog and is the reset default. Each effective configuration write starts a fresh countdown on the following clock. A run of N consecutive TVALID cycles without TREADY raises the shared interrupt on cycle N. An accepted beat or idle cycle breaks the run. This is a user-defined performance alarm. AXI permits prolonged backpressure.
 
 Snapshot STATUS bit 5 and `ss_sample.timed_out` preserve this event independently of the protocol fault code. Reprogramming the limit does not acknowledge it. Clear live state to rearm while retaining the configured limit. Reset also disables the limit. Clear during a continuing stall restarts the countdown.
+
+## Fixed-length packets
+
+At a known packet boundary, program 0x30 with 1–65535 expected beats via `ss_set_packet_length(&bus, beats)`. Use zero for variable-length streams (default). The first accepted beat after programming or clear starts a packet. No beat is counted on the configuration execution edge for this length check. Idle clocks and stalls are ignored. A partial final beat counts once.
+
+The first mismatch raises fault_irq. STATUS bits 7–6 and `ss_sample.frame_error` save 1 for an early TLAST or 2 for TLAST absent at the expected beat. Extra beats after a missed boundary are ignored until an accepted TLAST. Clearing restarts alignment, so pause at a packet boundary before clearing or reconfiguring. Reset disables the checker. Reprogramming alone does not clear a latched error. These flags are independent of the handshake fault timestamp. A truncated packet with no more transfers cannot be diagnosed until the expected beat arrives. This check assumes fixed-length, non-interleaved packets and cannot detect byte corruption.

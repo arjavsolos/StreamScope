@@ -51,6 +51,11 @@ int main() {
     REQUIRE(ss_set_stall_limit(&bus, 1));
     dut.tvalid=1; dut.tready=0; tick();
     REQUIRE(dut.fault_irq && ss_capture(&bus,true,&s) && s.timed_out && !s.fault);
+    dut.tready=1; tick(); dut.tvalid=0;
+    REQUIRE(ss_set_stall_limit(&bus,0) && ss_capture(&bus,true,&s));
+    REQUIRE(ss_set_packet_length(&bus,2));
+    dut.tvalid=1; dut.tlast=1; tick(); dut.tvalid=0;
+    REQUIRE(ss_capture(&bus,true,&s) && s.frame_error==1 && !s.timed_out);
     dut.final();
     std::puts("PASS C driver against RTL, fault acknowledgement and read recovery");
 }
