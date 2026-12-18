@@ -11,3 +11,8 @@ python3 verify.py
 bash driver_test.sh
 yowasp-yosys -s synth_axil.ys >build/synthesis.log
 tail -28 build/synthesis.log
+"$v" --lint-only -Wall ip/axis_pair.sv
+"$v" --binary --timing -j 2 --top-module tb_pair --Mdir build/pair ip/axis_pair.sv tests/tb_pair.sv >build/pair.log
+build/pair/Vtb_pair
+yowasp-yosys -p 'read_verilog -sv ip/axis_pair.sv; synth -top axis_pair; check -assert; log PAIR_COMPLETE' >build/pair-synthesis.log
+grep -qx PAIR_COMPLETE build/pair-synthesis.log

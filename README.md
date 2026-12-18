@@ -4,7 +4,7 @@ A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Li
 
 ## VS Code quick start
 
-On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect six PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
+On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect seven PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
 
 Start with [the tap](rtl/axis_monitor.sv), then [the register interface](rtl/axis_monitor_axil.sv) and [its test](tests/tb_axil.sv).
 
@@ -123,3 +123,20 @@ Snapshot STATUS bit 5 and `ss_sample.timed_out` preserve this event independentl
 At a known packet boundary, program 0x30 with 1–65535 expected beats via `ss_set_packet_length(&bus, beats)`. Use zero for variable-length streams (default). The first accepted beat after programming or clear starts a packet. No beat is counted on the configuration execution edge for this length check. Idle clocks and stalls are ignored. A partial final beat counts once.
 
 The first mismatch raises fault_irq. STATUS bits 7–6 and `ss_sample.frame_error` save 1 for an early TLAST or 2 for TLAST absent at the expected beat. Extra beats after a missed boundary are ignored until an accepted TLAST. Clearing restarts alignment, so pause at a packet boundary before clearing or reconfiguring. Reset disables the checker. Reprogramming alone does not clear a latched error. These flags are independent of the handshake fault timestamp. A truncated packet with no more transfers cannot be diagnosed until the expected beat arrives. This check assumes fixed-length, non-interleaved packets and cannot detect byte corruption.
+
+## Compare two interfaces
+
+[axis_pair](ip/axis_pair.sv) is a standalone tap for a transparent, in-order pipeline. Wire in_* before and out_* after the pipeline. Both sides must share a clock, reset, beat width, byte placement and packet boundaries. Use BYTES >= 1 and DEPTH >= 1. Choose DEPTH at least as large as the maximum number of beats in flight. The default is 16. This comparison is unsuitable for compression, width conversion, interleaving and clock crossings.
+
+The monitor queues accepted inputs and compares accepted outputs against the oldest entry. An empty queue allows a same-edge transfer. A full queue allows a simultaneous removal and insertion. Data comparison ignores lanes disabled on either side. KEEP itself is compared exactly. A synchronous active-low reset or high clear erases the queue and evidence. Start only at a drained boundary.
+
+| error | Interpretation |
+|---|---|
+| 0 | No observed mismatch |
+| 1 | Different active bytes |
+| 2 | Different KEEP or LAST |
+| 3 | Both data and metadata differ |
+| 4 | Accepted output without a corresponding input |
+| 8 | Monitor capacity exhausted. Increase DEPTH and retest. |
+
+On the first error the tap freezes the pre-error pending count and saturating 32-bit matched count. It never drives the data path. A backlog alone does not prove loss. Check pending after a known drain. Swapping identical transfers is unobservable. Inspect the outputs with a same-clock analyzer. This module has no AXI-Lite interface.
