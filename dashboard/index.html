@@ -22,7 +22,8 @@ small{display:block;color:#47606b}em{font-style:normal;color:#006b61}label{font-
 @media(max-width:680px){#metrics{grid-template-columns:repeat(2,1fr)}section,article{padding:14px}}
 </style>
 <header><nav><strong>StreamScope</strong><span id="mode">CONNECTING</span></nav></header>
-<main><div class="bar"><h1>Stream health</h1><button id="pause">Pause updates</button></div>
+<main><div class="bar"><h1>Stream health</h1><button id="pause" hidden>Pause updates</button>
+<label id="open" hidden>Open snapshot file <input type="file" id="file" accept=".jsonl,.ndjson"></label></div>
 <p id="status" role="status">Loading snapshots…</p>
 <div id="report" hidden>
 <section id="diagnosis"><h2 id="title"></h2><div id="detail"></div></section>
@@ -35,6 +36,7 @@ small{display:block;color:#47606b}em{font-style:normal;color:#006b61}label{font-
 </div></main>
 <script>
 const el=id=>document.getElementById(id);
+const offline=location.protocol==='file:';
 let rows=[],selected=0,paused=false,demo=false,stamp='',lastUpdate=0,busy=false;
 const number=x=>x.toLocaleString('en-US');
 const alertFlag=s=>s.fault||s.frame_error||s.timed_out||s.saturated;
@@ -74,7 +76,7 @@ function draw(){
    if(alertFlag(r)){const flag=document.createElement('b');flag.textContent='!';btn.append(flag);}
    el('track').append(btn);
  });
- el('summary').textContent=demo?'Four independent simulations from the C driver test.':'Most recent complete records, oldest first.';
+ el('summary').textContent=offline?'Recorded samples in file order.':demo?'Four independent simulations from the C driver test.':'Most recent complete records, oldest first.';
  el('position').textContent=(selected+1)+' / '+rows.length;
  el('prev').disabled=!selected;el('next').disabled=selected===rows.length-1;
  el('track').children[selected].scrollIntoView({block:'nearest',inline:'nearest'});
@@ -98,5 +100,38 @@ async function refresh(){
  }catch(e){if(!paused){stamp='';el('report').hidden=true;el('status').textContent='Source unavailable. '+e.message}}
  finally{busy=false}
 }
-refresh(); setInterval(()=>{if(!demo)refresh()},1000);
+// Opened from disk, read only the file selected by the operator.
+function validate(r){
+ const keys='cycles bytes beats packets stalls longest_stall first_cycle fault frame_error timed_out saturated'.split(' ');
+ if(!r||Object.keys(r).length!==keys.length||keys.some(k=>!Number.isInteger(r[k])||r[k]<0||r[k]>4294967295)||
+  ![0,1,2,4,6].includes(r.fault)||r.frame_error>2||r.saturated>1||r.timed_out>1||
+  r.longest_stall>r.stalls||r.packets>r.beats||r.first_cycle>r.cycles||
+  Boolean(r.fault)!==Boolean(r.first_cycle)||(!r.saturated&&r.beats+r.stalls>r.cycles))throw Error('Invalid snapshot');
+ return r;
+}
+if(offline){
+ demo=true;
+ el('mode').textContent='OFFLINE REPLAY';
+ el('open').hidden=false;
+ el('status').textContent='Choose results/snapshots.jsonl for the four simulated examples or open a JSONL recording.';
+ el('file').onchange=async e=>{
+   const file=e.target.files[0];if(!file)return;
+   el('file').disabled=true;
+   try{
+     const data=await file.slice(-65536).text();
+     const lines=data.split('\n');
+     if(file.size>65536)lines.shift();
+     const loaded=lines.filter(x=>x.trim()).slice(-100).map(x=>validate(JSON.parse(x)));
+     if(!loaded.length)throw Error('Empty');
+     rows=loaded;selected=0;
+     el('status').textContent=file.name+' • '+rows.length+' snapshots loaded locally from the end of the file.';
+     draw();
+   }catch(e){
+     el('report').hidden=true;
+     el('status').textContent='Invalid or empty snapshot file. Choose StreamScope JSONL.';
+   }finally{el('file').disabled=false;el('file').value='';}
+ };
+}else{
+ refresh(); setInterval(()=>{if(!demo)refresh()},1000);
+}
 </script></html>

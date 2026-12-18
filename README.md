@@ -4,6 +4,8 @@ A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Li
 
 ## Try the dashboard
 
+**No installation:** Open dashboard/index.html directly in a browser from your local checkout. Select results/snapshots.jsonl or your own complete JSONL recording. The viewer reads up to 100 recent samples from the final 64 KiB locally. Use the server mode below for automatic file updates.
+
 From the repository root run `python3 dashboard/run.py` (Windows also supports `py dashboard/run.py`) or use the VS Code **StreamScope: View snapshots** task in Linux or WSL. Open http://127.0.0.1:8765 and step through the four simulated captures. Only Python 3.10+ and a modern browser are needed. Stop with Ctrl+C.
 
 For a live local file, run `python3 dashboard/run.py --file path/to/capture.jsonl`. Have one producer append and flush a complete snapshot per line using sw/telemetry.h. The page polls once per second and displays up to 100 complete samples in the final 64 KiB. Select an earlier sample to pause and choose Follow latest to resume. The file must be on the server machine. The viewer does not communicate directly with an FPGA or send anything to external services. It listens only on loopback. Use it on a trusted machine.
