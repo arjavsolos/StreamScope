@@ -1,5 +1,5 @@
 #include "Vaxis_monitor_axil.h"
-#include "../sw/streamscope.h"
+#include "../sw/telemetry.h"
 #include <cstdlib>
 #include <cstdio>
 #define REQUIRE(test) do { if (!(test)) { std::fprintf(stderr,"failed line %d\n",__LINE__); std::exit(1); } } while(0)
@@ -29,6 +29,8 @@ static bool write32(void*, uint32_t addr, uint32_t data) {
     return true;
 }
 int main() {
+    FILE *log=std::fopen("build/snapshots.jsonl","w");
+    REQUIRE(log);
     ss_bus bus={nullptr, read32, write32};
     ss_sample s={};
     dut.reset_n=0; dut.tvalid=0; dut.tready=0; dut.tlast=0;
@@ -43,19 +45,24 @@ int main() {
     REQUIRE(s.cycles==5 && s.beats==2 && s.bytes==6 && s.packets==1);
     REQUIRE(s.fault==SS_DATA_CHANGED && s.first_cycle==3 && !s.saturated);
     REQUIRE(s.stalls==1 && s.longest_stall==1);
+    REQUIRE(ss_emit(log,&s));
     fail_at=0x24;
     REQUIRE(!ss_capture(&bus,true,&s) && !dut.fault_irq && s.cycles==5);
     fail_at=-1;
     REQUIRE(ss_read_snapshot(&bus,&s) && s.cycles>5 && s.fault==SS_DATA_CHANGED);
     REQUIRE(ss_capture(&bus,false,&s) && s.fault==0 && s.beats==0);
+    REQUIRE(ss_emit(log,&s));
     REQUIRE(ss_set_stall_limit(&bus, 1));
     dut.tvalid=1; dut.tready=0; tick();
     REQUIRE(dut.fault_irq && ss_capture(&bus,true,&s) && s.timed_out && !s.fault);
+    REQUIRE(ss_emit(log,&s));
     dut.tready=1; tick(); dut.tvalid=0;
     REQUIRE(ss_set_stall_limit(&bus,0) && ss_capture(&bus,true,&s));
     REQUIRE(ss_set_packet_length(&bus,2));
     dut.tvalid=1; dut.tlast=1; tick(); dut.tvalid=0;
     REQUIRE(ss_capture(&bus,true,&s) && s.frame_error==1 && !s.timed_out);
+    REQUIRE(ss_emit(log,&s));
+    REQUIRE(std::fclose(log)==0);
     dut.final();
     std::puts("PASS C driver against RTL, fault acknowledgement and read recovery");
 }

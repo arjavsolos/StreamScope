@@ -1,0 +1,4 @@
+{"cycles":5,"bytes":6,"beats":2,"packets":1,"stalls":1,"longest_stall":1,"first_cycle":3,"fault":4,"frame_error":0,"timed_out":0,"saturated":0}
+{"cycles":32,"bytes":0,"beats":0,"packets":0,"stalls":0,"longest_stall":0,"first_cycle":0,"fault":0,"frame_error":0,"timed_out":0,"saturated":0}
+{"cycles":55,"bytes":0,"beats":0,"packets":0,"stalls":2,"longest_stall":2,"first_cycle":0,"fault":0,"frame_error":0,"timed_out":1,"saturated":0}
+{"cycles":22,"bytes":2,"beats":1,"packets":1,"stalls":0,"longest_stall":0,"first_cycle":0,"fault":0,"frame_error":1,"timed_out":0,"saturated":0}

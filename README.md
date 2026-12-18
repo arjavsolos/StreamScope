@@ -140,3 +140,7 @@ The monitor queues accepted inputs and compares accepted outputs against the old
 | 8 | Monitor capacity exhausted. Increase DEPTH and retest. |
 
 On the first error the tap freezes the pre-error pending count and saturating 32-bit matched count. It never drives the data path. A backlog alone does not prove loss. Check pending after a known drain. Swapping identical transfers is unobservable. Inspect the outputs with a same-clock analyzer. This module has no AXI-Lite interface.
+
+## Snapshot export
+
+Include [telemetry.h](sw/telemetry.h) on platforms with stdio. After a successful capture, call `ss_emit(stream, &sample)` and check its return value and `fflush(stream)`. Use a single writer. Each newline-terminated JSON object describes one snapshot. Flags use 0 or 1. The output contains counters and flags only. Use `bash driver_test.sh` to reproduce the four simulated samples in results/snapshots.jsonl. These independent examples exercise a changed payload, idle stream, watchdog expiry and early TLAST.
