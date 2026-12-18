@@ -4,7 +4,7 @@ A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Li
 
 ## VS Code quick start
 
-On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect five PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
+On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect six PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
 
 Start with [the tap](rtl/axis_monitor.sv), then [the register interface](rtl/axis_monitor_axil.sv) and [its test](tests/tb_axil.sv).
 
@@ -93,3 +93,19 @@ The default 32-bit AXI-Lite wrapper and stream monitor mapped to 314 LUT2–LUT6
 The wrapper output `fault_irq` is active high. It asserts after the first monitored fault edge, even if software has never requested a snapshot. Connect it to a same-clock, level-sensitive interrupt input or leave it open. Normal stalls and counter saturation do not trigger it.
 
 To service an interrupt, write 3 to CONTROL and wait for the write response. This preserves the fault in the snapshot and clears live counters and the interrupt. Read STATUS and FIRST_FAULT_CYCLE before requesting another capture. A new fault can raise the line again during those reads. Recheck the line before returning. Snapshot alone does not acknowledge the interrupt. Clear alone discards the live evidence. The synchronous clear edge is excluded from measurement.
+
+## C driver
+
+Include [sw/streamscope.h](sw/streamscope.h) from C99 or C++. Supply platform-specific 32-bit register callbacks taking a context pointer and byte offset. The callbacks must use ordered device access, enable all write lanes and report success only after the transaction completes. Serialize access across threads and interrupt handlers. Verify the hardware version at offset 0x28 before use.
+
+```c
+#include "sw/streamscope.h"
+
+bool service_fault(const ss_bus *bus, ss_sample *sample) {
+    return ss_capture(bus, true, sample);
+}
+```
+
+Use false instead of true to capture without clearing. Only consume the output when the call succeeds. If a register read fails after a successful capture command, retry with ss_read_snapshot(bus, sample) before any new capture. An uncertain write outcome means a snapshot may be stale. Confirm the command completed before relying on it.
+
+Run `bash driver_test.sh` for the C99 syntax check and the C++ integration harness. It drives the Verilated wrapper through bus transactions, injects a stalled payload change, checks the interrupt and all reported metrics, then injects a failed final read and recovers the saved sample. The test uses simulated bus callbacks. No physical board or OS-specific driver is required.

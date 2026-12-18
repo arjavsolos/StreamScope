@@ -8,5 +8,6 @@ mkdir -p build
 "$v" --binary --timing -j 2 --top-module tb_axil --Mdir build/bus rtl/*.sv tests/tb_axil.sv >build/bus.log
 build/bus/Vtb_axil
 python3 verify.py
+bash driver_test.sh
 yowasp-yosys -s synth_axil.ys >build/synthesis.log
 tail -28 build/synthesis.log
