@@ -50,6 +50,16 @@
         "demo.sh"
       ],
       "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Compare 7-series modules",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "estimate.sh",
+        "all"
+      ],
+      "problemMatcher": []
     }
   ]
 }

@@ -98,7 +98,16 @@ Try replacing x(41) with x(40) in verify.py and rerun. In the 32-bit demo CSV th
 
 After installing the tools, run **StreamScope: Estimate 7-series resources** in VS Code or `bash estimate.sh`. The task checks for a completed run and saves the full report in `build/xc7.log`.
 
-The v0.2.1 default 32-bit AXI-Lite wrapper and stream monitor mapped to 314 LUT2–LUT6 primitives, 575 FDREs, 50 CARRY4s and 279 inverters using Yosys 0.72 with six-input ABC mapping. Clock and I/O buffers are excluded. These are pre-placement cell counts. Actual FPGA utilization and clock speed require a device-specific implementation.
+For a side-by-side comparison use **StreamScope: Compare 7-series modules** or `bash estimate.sh all`. Pass an individual module name to run one. The default is axis_monitor_axil. The 0.2.3 estimates below use default parameters, Yosys 0.72, six-input ABC mapping and no clock or pad buffers.
+
+| Module | LUT1–6 | Flip-flops | CARRY4 | RAM32M |
+|---|---:|---:|---:|---:|
+| Passive tap | 193 | 298 | 49 | 0 |
+| Tap with processor interface and alarms | 386 | 662 | 66 | 0 |
+| Paired comparator, depth 16 | 87 | 53 | 12 | 7 |
+| Standalone self-test, reduced counter widths | 128 | 144 | 22 | 0 |
+
+Each row is a separate design. RAM32M is distributed memory and consumes additional LUT resources beyond the logic LUT column. The default paired comparator stores up to 16 beats. These are pre-placement primitive counts. Actual utilization and clock speed require implementation on a specific part.
 
 ## Fault interrupt
 
