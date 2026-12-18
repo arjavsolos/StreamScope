@@ -12,7 +12,7 @@ The graph shows transfer, stall and idle fractions over each captured window. Av
 
 ## VS Code quick start
 
-On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect eight PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
+On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect nine PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
 
 Start with [the tap](rtl/axis_monitor.sv), then [the register interface](rtl/axis_monitor_axil.sv) and [its test](tests/tb_axil.sv).
 
@@ -171,3 +171,20 @@ Each sample passes through RTL counters, simulated AXI-Lite reads, the C driver 
 ## Bounded verification
 
 Run `bash proof.sh` to compare the passive monitor with a symbolic reference in Yosys. This checks nine reported values across a 12-step, two-state, single-clock model. The first step requires reset. Thereafter data, strobes, reset, clear, ready and valid are unconstrained. The reference uses wider arithmetic and clips each result before comparing it to the DUT. Two byte lanes and three-bit counters make partial beats and overflow reachable within the bound. Results are in build/proof.log. The proof covers this reduced configuration only. It does not establish correctness for every parameter or arbitrary trace length.
+
+## Processor-free FPGA self-test
+
+Synthesize [stream_selftest](examples/stream_selftest.sv) with rtl/axis_monitor.sv. Provide a board wrapper with the actual clock, timing and pin constraints. Drive its inputs from synchronous logic or a virtual I/O core. Synchronize and debounce any external buttons. The example does not include a bitstream.
+
+1. Assert reset_n low over at least one rising edge, then release.
+2. Choose a 32-bit seed and mode. Pulse start for one clock while busy is low. Seed and mode are latched.
+3. After six more clocks check done and passed. Both stay high after success until the next start or reset. A fault in an injection test is expected. Passing means the observed fault and counters matched the scenario.
+
+| Mode | Scenario | detected | fault_cycle |
+|---|---|---|---|
+| 0 | Legal two-cycle stall | 0 | 0 |
+| 1 | Withdraw VALID | 1 | 4 |
+| 2 | Change LAST | 2 | 4 |
+| 3 | Flip a data bit | 4 | 4 |
+
+Run all four modes. If done is high and passed is low, record the mode and output values. This exercises the passive tap with internal stimuli only. It does not validate a customer pipeline, AXI-Lite bus, signal integrity or physical timing. The automated test repeats 256 simulations and checks reset during an active run.

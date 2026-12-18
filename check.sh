@@ -18,3 +18,8 @@ yowasp-yosys -p 'read_verilog -sv ip/axis_pair.sv; synth -top axis_pair; check -
 grep -qx PAIR_COMPLETE build/pair-synthesis.log
 python3 dashboard/test_viewer.py
 bash proof.sh
+"$v" --lint-only -Wall rtl/axis_monitor.sv examples/stream_selftest.sv
+"$v" --binary --timing -j 2 --top-module tb_selftest --Mdir build/selftest rtl/axis_monitor.sv examples/stream_selftest.sv tests/tb_selftest.sv >build/selftest.log
+build/selftest/Vtb_selftest
+yowasp-yosys -p 'read_verilog -sv rtl/axis_monitor.sv examples/stream_selftest.sv; synth -top stream_selftest; check -assert; log SELFTEST_COMPLETE' >build/selftest-synthesis.log
+grep -qx SELFTEST_COMPLETE build/selftest-synthesis.log
