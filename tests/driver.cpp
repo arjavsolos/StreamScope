@@ -1,6 +1,9 @@
 #include "Vaxis_monitor_axil.h"
 #include "../sw/telemetry.h"
 #include <cstdlib>
+#include <chrono>
+#include <thread>
+#include <cstring>
 #include <cstdio>
 #define REQUIRE(test) do { if (!(test)) { std::fprintf(stderr,"failed line %d\n",__LINE__); std::exit(1); } } while(0)
 static Vaxis_monitor_axil dut;
@@ -28,14 +31,60 @@ static bool write32(void*, uint32_t addr, uint32_t data) {
     dut.bready=1; tick(); dut.bready=0;
     return true;
 }
-int main() {
-    FILE *log=std::fopen("build/snapshots.jsonl","w");
-    REQUIRE(log);
+// Deterministic packet traffic. Inject one anomaly in selected measurement windows.
+static void simulate(FILE *log, const ss_bus *bus, unsigned windows) {
+    REQUIRE(ss_set_stall_limit(bus, 8));
+    REQUIRE(ss_set_packet_length(bus, 16));
+    for (unsigned w=0; w<windows; ++w) {
+        REQUIRE(write32(nullptr,0,2));
+        unsigned event=w%12;
+        unsigned stalled=0;
+        for (unsigned beat=0; beat<128; ++beat) {
+            dut.tvalid=1;
+            dut.tkeep=15;
+            dut.tlast=beat%16==15;
+            dut.tdata=w*128+beat;
+            unsigned wait=(beat*11+w*7)%(1+w%7);
+            if (beat==30 && event==3) wait=10;
+            if (beat==30 && event==6) wait=1;
+            if (beat==30 && event==9) dut.tlast=1;
+            dut.tready=0;
+            for (unsigned i=0;i<wait;i++) tick();
+            stalled+=wait;
+            if (beat==30 && event==6) dut.tdata^=1;
+            dut.tready=1;
+            tick();
+        }
+        dut.tvalid=0;
+        ss_sample s={};
+        REQUIRE(ss_capture(bus,false,&s));
+        REQUIRE(s.beats==128 && s.bytes==512 && s.stalls==stalled);
+        REQUIRE(s.timed_out==(event==3));
+        REQUIRE(s.fault==(event==6 ? SS_DATA_CHANGED : 0));
+        REQUIRE(s.frame_error==(event==9 ? 1 : 0));
+        REQUIRE(ss_emit(log,&s) && std::fflush(log)==0);
+        if (windows>12) std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    }
+}
+
+int main(int argc, char **argv) {
     ss_bus bus={nullptr, read32, write32};
     ss_sample s={};
     dut.reset_n=0; dut.tvalid=0; dut.tready=0; dut.tlast=0;
     dut.arvalid=dut.awvalid=dut.wvalid=dut.rready=dut.bready=0;
     tick(); dut.reset_n=1;
+    if (argc==2) {
+        const bool quick=std::strcmp(argv[1],"--quick")==0;
+        REQUIRE(quick || std::strcmp(argv[1],"--live")==0);
+        FILE *demo=std::fopen(quick ? "build/quick.jsonl" : "build/live.jsonl","w");
+        REQUIRE(demo);
+        simulate(demo,&bus,quick ? 12 : 60);
+        REQUIRE(std::fclose(demo)==0);
+        dut.final();
+        return 0;
+    }
+    FILE *log=std::fopen("build/snapshots.jsonl","w");
+    REQUIRE(log);
     REQUIRE(!ss_read_snapshot(&bus,&s));
     REQUIRE(write32(nullptr,0,2));
     dut.tvalid=1; dut.tkeep=15; dut.tdata=40; tick();

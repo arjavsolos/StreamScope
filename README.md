@@ -152,3 +152,18 @@ On the first error the tap freezes the pre-error pending count and saturating 32
 ## Snapshot export
 
 Include [telemetry.h](sw/telemetry.h) on platforms with stdio. After a successful capture, call `ss_emit(stream, &sample)` and check its return value and `fflush(stream)`. Use a single writer. Each newline-terminated JSON object describes one snapshot. Flags use 0 or 1. The output contains counters and flags only. Use `bash driver_test.sh` to reproduce the four simulated samples in results/snapshots.jsonl. These independent examples exercise a changed payload, idle stream, watchdog expiry and early TLAST.
+
+## Watch a running simulation
+
+Use **StreamScope: Simulate live traffic** in VS Code or run `bash demo.sh` on Linux or WSL after tool setup. Open the printed address. To avoid a port conflict run `bash demo.sh --port 8789`. The viewer starts a real Verilated instance of the processor wrapper and follows build/live.jsonl. Stop the viewer with Ctrl+C.
+
+The generator produces 60 independent measurement windows about 1.2 seconds apart, then leaves the results available for inspection. This is wall-clock pacing for the viewer. It does not represent FPGA clock frequency. Each window sends 128 four-byte beats with a nominal 16 beats per packet. A 12-window pattern repeats five times.
+
+| Window | Injected event |
+|---|---|
+| 4 | Receiver blocks for ten cycles with an eight-cycle timeout |
+| 7 | A pending word changes before acceptance |
+| 10 | A packet ends one beat early |
+| Others | Legal backpressure |
+
+Each sample passes through RTL counters, simulated AXI-Lite reads, the C driver and the JSON exporter. The driver test runs the first 12 windows without presentation delays and checks each result before writing it.

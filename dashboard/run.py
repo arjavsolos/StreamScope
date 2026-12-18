@@ -1,6 +1,7 @@
 """Loopback-only StreamScope viewer. Read a bounded tail of complete records."""
 import argparse
 import json
+import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -53,7 +54,7 @@ class Viewer(BaseHTTPRequestHandler):
                 result = read_tail(self.server.source)
             except (OSError, ValueError, RecursionError):
                 result = dict(error="Cannot read snapshot file. Check the path and JSON records.")
-            body = json.dumps(dict(result, demo=self.server.demo)).encode()
+            body = json.dumps(dict(result, demo=self.server.demo, simulation=self.server.simulation)).encode()
         else:
             self.send_error(404)
             return
@@ -68,14 +69,27 @@ class Viewer(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--file", type=Path)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--file", type=Path)
+    source.add_argument("--simulate", action="store_true")
     parser.add_argument("--port", type=int, default=8765)
     opts = parser.parse_args()
     with ThreadingHTTPServer(("127.0.0.1", opts.port), Viewer) as server:
         server.source = opts.file or DEMO
-        server.demo = opts.file is None
+        server.demo = opts.file is None and not opts.simulate
+        server.simulation = opts.simulate
+        sim = None
+        if opts.simulate:
+            root = HERE.parent
+            server.source = root / "build/live.jsonl"
+            sim = subprocess.Popen(["build/driver/Vaxis_monitor_axil","--live"], cwd=root)
         print(f"http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            if sim is not None:
+                if sim.poll() is None:
+                    sim.terminate()
+                sim.wait()

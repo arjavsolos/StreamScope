@@ -41,6 +41,15 @@
         "dashboard/run.py"
       ],
       "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Simulate live traffic",
+      "type": "process",
+      "command": "bash",
+      "args": [
+        "demo.sh"
+      ],
+      "problemMatcher": []
     }
   ]
 }

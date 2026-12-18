@@ -89,7 +89,7 @@ async function refresh(){
   const response=await fetch('/samples',{cache:'no-store',signal:AbortSignal.timeout(3000)});
   const result=await response.json();if(paused)return;
   if(result.error)throw Error(result.error);
-  demo=result.demo;el('mode').textContent=demo?'SIMULATION REPLAY':'LOCAL FILE';el('pause').hidden=demo;
+  demo=result.demo;el('mode').textContent=demo?'SIMULATION REPLAY':result.simulation?'RTL SIMULATION':'LOCAL FILE';el('pause').hidden=demo;
   if(!result.rows.length){el('report').hidden=true;stamp='';el('status').textContent='Waiting for a complete record.';return}
   if(stamp!==result.stamp){
     rows=result.rows;stamp=result.stamp;lastUpdate=Date.now();selected=demo?0:rows.length-1;draw();

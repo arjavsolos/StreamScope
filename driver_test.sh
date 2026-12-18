@@ -15,3 +15,4 @@ def snapshots(path):
 if snapshots("build/snapshots.jsonl") != snapshots("results/snapshots.jsonl"):
     raise SystemExit("Telemetry differs from reference snapshots")
 PY
+build/driver/Vaxis_monitor_axil --quick
