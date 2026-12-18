@@ -11,7 +11,8 @@ module axis_monitor_axil #(parameter integer BYTES=4) (
     output wire awready, wready, arready,
     output logic bvalid, rvalid,
     output logic [1:0] bresp, rresp,
-    output logic [31:0] rdata
+    output logic [31:0] rdata,
+    output wire fault_irq
 );
     logic have_addr, have_data;
     logic [7:0] addr;
@@ -21,6 +22,8 @@ module axis_monitor_axil #(parameter integer BYTES=4) (
     wire [31:0] live [0:7];
     wire [2:0] fault;
     wire clipped;
+    // Level interrupt from sticky live state, independent of snapshots.
+    assign fault_irq = |fault;
     assign live[0]={28'b0,clipped,fault};
     wire execute=have_addr && have_data;
     wire control=execute && addr==0;
@@ -77,7 +80,7 @@ module axis_monitor_axil #(parameter integer BYTES=4) (
                     8'h1c: rdata<={29'b0,snapshot[0][2:0]};
                     8'h20: rdata<=snapshot[6];
                     8'h24: rdata<=snapshot[7];
-                    8'h28: rdata<=32'h0000_0200;
+                    8'h28: rdata<=32'h0000_0201;
                     default: begin rdata<=0; rresp<=2'b10; end
                 endcase
             end

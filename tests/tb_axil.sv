@@ -3,6 +3,7 @@ module tb_axil;
     bit [31:0] tdata,wdata;
     bit [3:0] tkeep,wstrb;
     bit [7:0] awaddr,araddr;
+    wire fault_irq;
     wire awready,wready,bvalid,arready,rvalid;
     wire [1:0] bresp,rresp;
     wire [31:0] rdata;
@@ -41,11 +42,13 @@ module tb_axil;
     endtask
     initial begin
         tick(); reset_n=1;
-        check_read(4,0,0); check_read(40,'h200,0);
+        check_read(4,0,0); check_read(40,'h201,0);
         write_cmd(0,2,1,1);
         // Four active edges after clear while the response is held/accepted.
         tvalid=1; tdata=10; tkeep=15; tick(); tick();
+        if (fault_irq) $fatal(1,"legal stall raised IRQ");
         tready=1; tdata=11; tick();
+        if (!fault_irq) $fatal(1,"missed live data fault");
         tlast=1; tkeep=1; tick();
         tvalid=0;
         write_cmd(0,1,1,0);
@@ -56,12 +59,20 @@ module tb_axil;
         write_cmd(0,1,14,2); check_read(36,2,0);
         write_cmd(8,3,1,1); check_read(8,9,0);
         check_read(3,0,2); check_read(252,0,2);
+        if (!fault_irq) $fatal(1,"snapshot or invalid write cleared IRQ");
         write_cmd(0,3,1,2); check_read(28,4,0);
+        if (fault_irq) $fatal(1,"capture and clear left IRQ high");
         tvalid=0; write_cmd(0,1,1,0); check_read(28,0,0); check_read(36,9,0);
+        tvalid=1; tready=0; tick(); tvalid=0; tick();
+        if (!fault_irq) $fatal(1,"missed VALID withdrawal after rearm");
+        write_cmd(0,2,1,0);
+        if (fault_irq) $fatal(1,"clear failed");
+        tvalid=1; tick(); tlast=0; tick();
+        if (!fault_irq) $fatal(1,"missed LAST fault");
         awvalid=1; tick(); awvalid=0; reset_n=0; tick(); reset_n=1;
         check_read(4,0,0);
-        if (!awready || !wready) $fatal;
-        $display("PASS AXI-Lite snapshots, split writes, strobes, stalls, errors and reset");
+        if (fault_irq || !awready || !wready) $fatal;
+        $display("PASS fault IRQ, AXI-Lite snapshots, split writes, strobes, stalls, errors and reset");
         $finish;
     end
 endmodule

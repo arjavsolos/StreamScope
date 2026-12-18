@@ -1,4 +1,4 @@
-# StreamScope 0.2 | AXI4-Stream monitor
+# StreamScope 0.2.1 | AXI4-Stream monitor
 
 A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Lite wrapper lets a processor read a frozen measurement while new traffic continues. Simulation and generic synthesis only. No board timing results yet.
 
@@ -24,7 +24,7 @@ Use axis_monitor_axil with a shared clock and synchronous active-low reset. Conn
 | 0x1C | R | First fault mask |
 | 0x20 | R | First fault cycle |
 | 0x24 | R | Accepted beats |
-| 0x28 | R | Version 0x00000200 |
+| 0x28 | R | Version 0x00000201 |
 
 Write 1 to offset 0 and wait for OKAY. Read status and the counters. Each value reflects state immediately before the command executes. Write 2 to clear live state only, or 3 to capture then clear. Clear skips the command edge and forgets pending transfers. Snapshot-only operation avoids that gap. Reset invalidates the snapshot. Unmapped, misaligned and read-only writes return SLVERR, as do invalid reads. The wrapper uses fixed 32-bit counters.
 
@@ -87,3 +87,9 @@ Try replacing x(41) with x(40) in verify.py and rerun. In the 32-bit demo CSV th
 After installing the tools, run **StreamScope: Estimate 7-series resources** in VS Code or `bash estimate.sh`. The task checks for a completed run and saves the full report in `build/xc7.log`.
 
 The default 32-bit AXI-Lite wrapper and stream monitor mapped to 314 LUT2–LUT6 primitives, 575 FDREs, 50 CARRY4s and 279 inverters using Yosys 0.72 with six-input ABC mapping. Clock and I/O buffers are excluded. These are pre-placement cell counts. Actual FPGA utilization and clock speed require a device-specific implementation.
+
+## Fault interrupt
+
+The wrapper output `fault_irq` is active high. It asserts after the first monitored fault edge, even if software has never requested a snapshot. Connect it to a same-clock, level-sensitive interrupt input or leave it open. Normal stalls and counter saturation do not trigger it.
+
+To service an interrupt, write 3 to CONTROL and wait for the write response. This preserves the fault in the snapshot and clears live counters and the interrupt. Read STATUS and FIRST_FAULT_CYCLE before requesting another capture. A new fault can raise the line again during those reads. Recheck the line before returning. Snapshot alone does not acknowledge the interrupt. Clear alone discards the live evidence. The synchronous clear edge is excluded from measurement.
