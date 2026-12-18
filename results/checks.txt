@@ -1,0 +1,4 @@
+PASS  data=32 bits  counters=32 bits  edges=10627
+PASS  data=8 bits  counters=8 bits  edges=10627
+PASS  data=64 bits  counters=32 bits  edges=10627
+PASS  data=24 bits  counters=5 bits  edges=10627

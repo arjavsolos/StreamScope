@@ -1,0 +1,4 @@
+read_verilog -sv rtl/axis_monitor.sv
+synth -top axis_monitor
+check -assert
+stat

@@ -1,0 +1,67 @@
+module tb_axil;
+    bit clk,reset_n,tvalid,tready,tlast,awvalid,wvalid,bready,arvalid,rready;
+    bit [31:0] tdata,wdata;
+    bit [3:0] tkeep,wstrb;
+    bit [7:0] awaddr,araddr;
+    wire awready,wready,bvalid,arready,rvalid;
+    wire [1:0] bresp,rresp;
+    wire [31:0] rdata;
+    axis_monitor_axil dut(.*);
+    task automatic tick;
+        #5 clk=1; #5 clk=0;
+    endtask
+    task automatic write_cmd(input [7:0] a,input [31:0] d,input [3:0] s,input integer ordering);
+        if (!awready || !wready) $fatal;
+        awaddr=a; wdata=d; wstrb=s;
+        awvalid=ordering!=2; wvalid=ordering!=1;
+        tick();
+        if (ordering!=0) begin
+            if (awready!=(ordering==2) || wready!=(ordering==1)) $fatal;
+            awvalid=!awvalid; wvalid=!wvalid; tick();
+        end
+        awvalid=0; wvalid=0; awaddr=255; wdata=0; wstrb=0;
+        tick();
+        repeat (3) begin
+            if (!bvalid || awready || wready || bresp!=(a==0 ? 0 : 2)) $fatal;
+            tick();
+        end
+        bready=1; tick(); bready=0;
+        if (bvalid) $fatal;
+    endtask
+    task automatic check_read(input [7:0] a,input [31:0] d,input [1:0] error_code);
+        if (!arready) $fatal;
+        araddr=a; arvalid=1; tick(); arvalid=0; araddr=255;
+        repeat (3) begin
+            if (!rvalid || arready || rdata!==d || rresp!=error_code)
+                $fatal(1,"addr %h got %h expected %h",a,rdata,d);
+            tick();
+        end
+        rready=1; tick(); rready=0;
+        if (rvalid) $fatal;
+    endtask
+    initial begin
+        tick(); reset_n=1;
+        check_read(4,0,0); check_read(40,'h200,0);
+        write_cmd(0,2,1,1);
+        // Four active edges after clear while the response is held/accepted.
+        tvalid=1; tdata=10; tkeep=15; tick(); tick();
+        tready=1; tdata=11; tick();
+        tlast=1; tkeep=1; tick();
+        tvalid=0;
+        write_cmd(0,1,1,0);
+        tvalid=1;
+        check_read(4,20,0); check_read(8,9,0); check_read(12,5,0);
+        check_read(16,1,0); check_read(20,2,0); check_read(24,2,0);
+        check_read(28,4,0); check_read(32,7,0); check_read(36,2,0);
+        write_cmd(0,1,14,2); check_read(36,2,0);
+        write_cmd(8,3,1,1); check_read(8,9,0);
+        check_read(3,0,2); check_read(252,0,2);
+        write_cmd(0,3,1,2); check_read(28,4,0);
+        tvalid=0; write_cmd(0,1,1,0); check_read(28,0,0); check_read(36,9,0);
+        awvalid=1; tick(); awvalid=0; reset_n=0; tick(); reset_n=1;
+        check_read(4,0,0);
+        if (!awready || !wready) $fatal;
+        $display("PASS AXI-Lite snapshots, split writes, strobes, stalls, errors and reset");
+        $finish;
+    end
+endmodule

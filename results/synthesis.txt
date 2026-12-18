@@ -1,0 +1,31 @@
+Found and reported 0 problems.
+
+4. Printing statistics.
+
+=== axis_monitor ===
+
+        +----------Local Count, excluding submodules.
+        | 
+      598 wires
+     1232 wire bits
+       28 public wires
+      383 public wire bits
+       17 ports
+      270 port bits
+      998 cells
+        7   $_ANDNOT_
+      270   $_AND_
+       33   $_MUX_
+       82   $_NAND_
+       21   $_NOR_
+        6   $_NOT_
+       34   $_ORNOT_
+       11   $_OR_
+      233   $_SDFFE_PP0P_
+       65   $_SDFF_PP0_
+       81   $_XNOR_
+      155   $_XOR_
+
+End of script. Logfile hash: 5dbcf400e3, time: 0.74s, user: 0.75s, system: 0.00s
+Yosys 0.72 (git sha1 fef57373c, Release, Clang /workspace/YoWASP/yosys/wasi-sdk-33.0-x86_64-linux/share/cmake/../..//bin/clang++ 22.1.0)
+Time spent: 71% 1x abc (0 sec), 7% 1x techmap (0 sec), ...

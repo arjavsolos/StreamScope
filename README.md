@@ -1,0 +1,83 @@
+# StreamScope 0.2 | AXI4-Stream monitor
+
+A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Lite wrapper lets a processor read a frozen measurement while new traffic continues. Simulation and generic synthesis only. No board timing results yet.
+
+## VS Code quick start
+
+On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect five PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
+
+Start with [the tap](rtl/axis_monitor.sv), then [the register interface](rtl/axis_monitor_axil.sv) and [its test](tests/tb_axil.sv).
+
+## Processor interface
+
+Use axis_monitor_axil with a shared clock and synchronous active-low reset. Connect local 8-bit byte offsets, 32-bit data, and independent AXI-Lite read and write channels. Decode the address region upstream. Protection attributes are ignored and not exposed. One write and one read can be outstanding. Wait for the write response before reading. A simultaneous read sees the previous snapshot.
+
+| Offset | Access | Meaning |
+|---|---|---|
+| 0x00 | W, reads zero | Bit 0 captures, bit 1 clears live counters. Requires WSTRB[0]. |
+| 0x04 | R | Bit 4 snapshot valid, bit 3 saturation, bits 2–0 first fault |
+| 0x08 | R | Cycles |
+| 0x0C | R | Bytes |
+| 0x10 | R | Accepted packet ends |
+| 0x14 | R | Stalled cycles |
+| 0x18 | R | Longest stall |
+| 0x1C | R | First fault mask |
+| 0x20 | R | First fault cycle |
+| 0x24 | R | Accepted beats |
+| 0x28 | R | Version 0x00000200 |
+
+Write 1 to offset 0 and wait for OKAY. Read status and the counters. Each value reflects state immediately before the command executes. Write 2 to clear live state only, or 3 to capture then clear. Clear skips the command edge and forgets pending transfers. Snapshot-only operation avoids that gap. Reset invalidates the snapshot. Unmapped, misaligned and read-only writes return SLVERR, as do invalid reads. The wrapper uses fixed 32-bit counters.
+
+## Baseline replay
+
+Open StreamScope.html locally to replay the included simulation. No software installation or network connection is needed for the replay. Start at cycle 6 and advance once. Data changes before acceptance. The example deliberately inserts faults. The replay is a fixed teaching example with embedded results, not a live simulator or CSV importer.
+
+## First run
+
+Use Linux or Ubuntu under WSL on Windows. Extract the ZIP and open a terminal inside StreamScope. The following commands assume Python 3.12, venv, make and a C++20 compiler. For a fresh Ubuntu 24.04 install use `sudo apt update && sudo apt install python3-venv build-essential` first.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+verilator-cli --lint-only -Wall rtl/axis_monitor.sv
+python verify.py
+yowasp-yosys -s synth.ys
+```
+
+The tools were exercised on x86-64 Linux. The script also accepts a native Verilator 5 installation on PATH. Each configuration should print PASS for 10,627 sampled edges. Compiler output and raw stimulus/results go under build/. Rerunning writes results/checks.txt and results/demo.csv. The HTML retains the shipped trace. Run synthesis separately and look for zero reported problems. The synthesis summary in results/ is from the original default build. Generic cells are not FPGA LUTs, timing estimates, or a claim of silicon area.
+
+## What is in the hardware
+
+The only design source needed is rtl/axis_monitor.sv. The tap listens to one stream and has no path driving READY or VALID. Extra fanout can still affect physical timing. Connect all signals in the same clock domain. Example for a 32-bit bus inside a parent module:
+
+```systemverilog
+wire [31:0] ticks, transfers, ends, octets, blocked, peak, first_at;
+wire [2:0] flags;
+wire clipped;
+axis_monitor #(.BYTES(4), .WIDTH(32)) tap (
+    .clk(aclk), .reset_n(aresetn), .clear(clear_window),
+    .tvalid(s_tvalid), .tready(s_tready), .tdata(s_tdata),
+    .tkeep(s_tkeep), .tlast(s_tlast),
+    .cycles(ticks), .beats(transfers), .packets(ends), .bytes_seen(octets),
+    .stalls(blocked), .longest_stall(peak), .first_fault(flags),
+    .first_fault_cycle(first_at), .saturated(clipped)
+);
+```
+
+Use a same-clock logic analyzer or capture the outputs together in user registers. Unused outputs may be optimized away. No software bus or clock crossing is included. BYTES is the positive number of byte lanes. WIDTH is the positive counter width in bits. Tie KEEP to all ones if every byte is meaningful. Tie LAST low on unframed streams and ignore packets. TSTRB, TUSER, TID and TDEST are outside this version.
+
+## Reading results
+
+- Drive reset_n low across a rising edge before use. Clear is synchronous, active high. Both erase all state and skip that edge. Avoid clearing during a pending transfer because the monitor forgets its history.
+- cycles starts at 1 on the first active rising edge. beats increments when both TVALID and TREADY are high. packets counts accepted TLAST markers. bytes_seen sums asserted TKEEP lanes on accepted beats, including noncontiguous masks. These are observations even when the source is misbehaving.
+- stalls counts valid cycles without ready. longest_stall includes the current consecutive run. Idle cycles break a run. A stall is legal.
+- The first edge after a stall must still present the pending transfer, including on the accepting edge. first_fault is a sticky bit mask. 1 means VALID dropped, 2 means KEEP or LAST changed, 4 means a previously enabled byte changed. 6 means both changes. Withdrawal takes priority. No code means no monitored violation observed. first_fault_cycle records the edge of detection. Later faults leave it unchanged.
+- Counters clamp at 2^WIDTH - 1. saturated becomes sticky on attempted overflow. Discard clipped rate measurements. At 125 MHz with four active bytes every cycle the 32-bit byte counter fills in about 8.59 seconds. Use 64-bit counters for longer runs and revalidate timing.
+- For unclipped windows with cycles > 0, bytes per second = bytes_seen × clock frequency in Hz / cycles. Stall fraction over all time = stalls / cycles. Count comparisons alone cannot prove a packet disappeared or detect every corrupted value.
+
+## Test method and next experiment
+
+tests/tb.sv drives each sample before the rising edge. verify.py compares nine RTL outputs on every edge with an independent Python model. Cases include legal stalls, partial transfers, withdrawn VALID, changing data and control, clear, reset, long runs, saturation at narrow widths and seeded random traffic. No four-state X/Z analysis, formal proof, board measurements or full protocol certification.
+
+Try replacing x(41) with x(40) in verify.py and rerun. In the 32-bit demo CSV the first fault should move to cycle 9 with code 2 because LAST changes. Restore the sample afterward. The next engineering target is a real FPGA timing and utilization report.

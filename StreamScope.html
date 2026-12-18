@@ -1,0 +1,28 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>StreamScope • RTL replay</title>
+<style>
+*{box-sizing:border-box}body{background:#0e1825;color:#edf6fd;font:16px/1.5 system-ui;margin:5vh auto;padding:0 5%;max-width:1080px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{border-bottom:1px solid #36475b;padding-bottom:18px}small,header{letter-spacing:1.5px;color:#91b3ca;font-size:12px}b{color:#60eac1}h1{letter-spacing:-1.4px;margin:26px 0 6px;font-size:clamp(26px,4vw,40px)}p{margin:5px 0 20px;color:#b7cbda}
+article{flex:1;min-width:105px;background:#172739;padding:14px;border-radius:8px}strong{display:block;font:600 28px monospace}
+section{overflow:auto;margin:24px 0}table{border-spacing:4px;width:100%;min-width:560px;text-align:center;font:15px monospace}td,th{padding:8px 4px;border-radius:3px}th{text-align:left;color:#a1bdd4}td{background:#18283a}td.on{background:#16443f;color:#74f5ce}.warn{color:#ffba88;background:#54352f}.sel{outline:1px solid #f5faff}button{background:#243b53;color:white;padding:8px 13px;border:none;border-radius:5px;cursor:pointer;font:inherit}button:hover{background:#386082}aside{border-left:3px solid #ffad7c;background:#1b293b;padding:16px;margin:20px 0}input{width:100%;accent-color:#60eac1}footer{color:#91b3ca;font-size:13px}
+</style>
+<header><b>STREAMSCOPE &nbsp; / &nbsp; 0.1</b> AXI4-STREAM &nbsp; • &nbsp; VERILATOR REPLAY</header>
+<h1>Did the sender hold its data?</h1><p>Step through nine clock edges. During a stall the sender must keep the pending transfer stable until the receiver accepts it.</p>
+<div class=row id=cards></div><section><table id=grid></table></section>
+<nav><button onclick="show(n-1)">← Back</button><b id=pos></b><button onclick="show(n+1)">Next →</button><button onclick="show(7)">Jump to fault</button></nav>
+<input id=slider aria-label="Clock cycle" type=range min=1 max=9 value=7 oninput="show(+this.value)">
+<aside id=note></aside>
+<footer>Simulated 32-bit bus · Data shown in decimal · KEEP shown in hex · Counts include the selected edge. The table shows the entire trace. Reset edge omitted.</footer>
+<script>
+const data=[{"reset_n": 0, "clear": 0, "valid": 0, "ready": 0, "last": 0, "keep": 0, "data": 0, "cycles": 0, "beats": 0, "packets": 0, "bytes": 0, "stalls": 0, "longest": 0, "fault": 0, "first_cycle": 0, "saturated": 0}, {"reset_n": 1, "clear": 0, "valid": 1, "ready": 1, "last": 0, "keep": 15, "data": 10, "cycles": 1, "beats": 1, "packets": 0, "bytes": 4, "stalls": 0, "longest": 0, "fault": 0, "first_cycle": 0, "saturated": 0}, {"reset_n": 1, "clear": 0, "valid": 1, "ready": 0, "last": 0, "keep": 15, "data": 20, "cycles": 2, "beats": 1, "packets": 0, "bytes": 4, "stalls": 1, "longest": 1, "fault": 0, "first_cycle": 0, "saturated": 0}, {"reset_n": 1, "clear": 0, "valid": 1, "ready": 0, "last": 0, "keep": 15, "data": 20, "cycles": 3, "beats": 1, "packets": 0, "bytes": 4, "stalls": 2, "longest": 2, "fault": 0, "first_cycle": 0, "saturated": 0}, {"reset_n": 1, "clear": 0, "valid": 1, "ready": 1, "last": 0, "keep": 15, "data": 20, "cycles": 4, "beats": 2, "packets": 0, "bytes": 8, "stalls": 2, "longest": 2, "fault": 0, "first_cycle": 0, "saturated": 0}, {"reset_n": 1, "clear": 0, "valid": 1, "ready": 1, "last": 1, "keep": 1, "data": 30, "cycles": 5, "beats": 3, "packets": 1, "bytes": 9, "stalls": 2, "longest": 2, "fault": 0, "first_cycle": 0, "saturated": 0}, {"reset_n": 1, "clear": 0, "valid": 1, "ready": 0, "last": 0, "keep": 15, "data": 40, "cycles": 6, "beats": 3, "packets": 1, "bytes": 9, "stalls": 3, "longest": 2, "fault": 0, "first_cycle": 0, "saturated": 0}, {"reset_n": 1, "clear": 0, "valid": 1, "ready": 1, "last": 0, "keep": 15, "data": 41, "cycles": 7, "beats": 4, "packets": 1, "bytes": 13, "stalls": 3, "longest": 2, "fault": 4, "first_cycle": 7, "saturated": 0}, {"reset_n": 1, "clear": 0, "valid": 1, "ready": 0, "last": 0, "keep": 15, "data": 50, "cycles": 8, "beats": 4, "packets": 1, "bytes": 13, "stalls": 4, "longest": 2, "fault": 4, "first_cycle": 7, "saturated": 0}, {"reset_n": 1, "clear": 0, "valid": 1, "ready": 1, "last": 1, "keep": 15, "data": 50, "cycles": 9, "beats": 5, "packets": 2, "bytes": 17, "stalls": 4, "longest": 2, "fault": 4, "first_cycle": 7, "saturated": 0}];
+let n=7;
+function show(i){
+n=Math.min(9,Math.max(1,i));const x=data[n];slider.value=n;pos.textContent='Cycle '+n+' / 9';
+cards.innerHTML=['beats','bytes','packets','stalls','longest'].map(k=>'<article><small>'+k.toUpperCase()+'</small><strong>'+x[k]+'</strong></article>').join('');
+grid.innerHTML=['cycles','valid','ready','data','keep','last','event'].map(k=>'<tr><th>'+k.toUpperCase()+'</th>'+data.slice(1).map(y=>{
+let j=y.cycles,v=k=='event'?(j==7?'FAULT':j==9?'FAULT':y.ready?'TAKE':'WAIT'):k=='keep'?y.keep.toString(16).toUpperCase():y[k];
+return '<td class="'+(j==n?'sel ':'')+((j==7||j==9)&&k=='event'?'warn':v===1||v=='TAKE'?'on':'')+'">'+v+'</td>'}).join('')+'</tr>').join('');
+note.textContent=['','10 transfers immediately. All four byte lanes count.','The receiver pauses. The sender presents 20.','20 stays stable. Two stalled cycles, zero extra transfers.','The receiver accepts 20 once.','Only one byte counts because KEEP is 1. LAST ends the first packet.','40 is pending. Watch what happens when READY rises.','Fault 4. The sender changed 40 to 41 before acceptance. Check whether the output register advances while READY is low.','A new stall begins with 50. The first fault remains recorded at cycle 7.','LAST changed during the stall. The first fault remains 4 at cycle 7. Across nine cycles the receiver accepted 17 bytes.'][n];
+}
+show(7)
+</script></html>
