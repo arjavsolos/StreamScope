@@ -3,12 +3,13 @@ import json
 import sqlite3
 from contextlib import closing
 from itertools import islice, zip_longest
+from .diagnosis import explain
 
 FIELDS = ("data", "keep", "strb", "last", "tid", "dest", "user")
 
 
 def rows(db, name):
-    cursor = db.execute("SELECT beat,packet,edge,tick,data,keep,strb,last,tid,dest,user "
+    cursor = db.execute("SELECT beat,packet,edge,tick,wait,data,keep,strb,last,tid,dest,user "
                         "FROM beats WHERE stream=? ORDER BY beat", (name,))
     for row in cursor:
         yield row
@@ -17,20 +18,20 @@ def rows(db, name):
 def evidence(row):
     if row is None:
         return None
-    return dict(beat=row[0], packet=row[1], edge=row[2], tick=int(row[3]),
-                **dict(zip(FIELDS, row[4:])))
+    return dict(beat=row[0], packet=row[1], edge=row[2], tick=int(row[3]), wait=row[4],
+                **dict(zip(FIELDS, row[5:])))
 
 
 def diagnose(a, b, left, right, previous):
     if a is None:
-        return "possible duplicate" if previous == b[4:] else "extra output"
+        return "possible duplicate" if previous == b[5:] else "extra output"
     if b is None:
         return "unmatched input at capture end"
-    if a[4:] == b[4:]:
+    if a[5:] == b[5:]:
         return "output precedes input"
     # Require up to three consecutive matches after a one-beat shift.
-    x = [a[4:]] + [r[4:] for r in islice(left, 3)]
-    y = [b[4:]] + [r[4:] for r in islice(right, 3)]
+    x = [a[5:]] + [r[5:] for r in islice(left, 3)]
+    y = [b[5:]] + [r[5:] for r in islice(right, 3)]
     def aligns(u, v):
         n = min(len(u)-1, len(v))
         return n > 0 and u[1:n+1] == v[:n]
@@ -49,19 +50,20 @@ def compare(db, source, sink, budget):
     result = dict(source=source, sink=sink, matched=0, max_latency=None, issue=None)
     previous = None
     for a, b in zip_longest(left, right):
-        if a is None or b is None or a[4:] != b[4:] or b[2] < a[2]:
+        if a is None or b is None or a[5:] != b[5:] or b[2] < a[2]:
             reason = diagnose(a, b, left, right, previous)
         else:
             delay = b[2] - a[2]
             result["max_latency"] = max(result["max_latency"] or 0, delay)
             if budget is None or delay <= budget:
-                previous = a[4:]
+                previous = a[5:]
                 result["matched"] += 1
                 continue
             reason = "latency exceeded"
         result["issue"] = dict(reason=reason, expected=evidence(a), actual=evidence(b))
+        result["issue"]["hint"] = explain(result["issue"])
         if a and b:
-            result["issue"]["changed"] = [k for k, u, v in zip(FIELDS, a[4:], b[4:]) if u != v]
+            result["issue"]["changed"] = [k for k, u, v in zip(FIELDS, a[5:], b[5:]) if u != v]
         break
     return result
 
@@ -101,6 +103,7 @@ def run(args):
             if link["issue"]:
                 issue = link["issue"]
                 print("  First failing link" if link is first else "  Also failed", issue["reason"])
+                print("   ", issue["hint"])
                 for side in ("expected", "actual"):
                     row = issue[side]
                     if row:

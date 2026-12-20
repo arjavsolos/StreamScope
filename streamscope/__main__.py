@@ -162,12 +162,14 @@ def main(argv=None):
                     missing = True
             for e in port["events"][:5]:
                 print(f"  @{e['time']} {e['kind']} — {e['detail']}")
+                print("   ", e["hint"])
             failed |= bool(port["counts"] or not s["cycles"])
         for link in report["paths"]:
             print(link["source"], "→", link["sink"], link["matched"], link.get("unit","beats"), "matched,",
                   link["pending"], "pending, mean latency", link["mean_latency"], "clocks")
             if link["first_problem"]:
-                print(link["first_problem"])
+                problem = link["first_problem"]
+                print("Edge", problem["edge"], problem["reason"], problem["hint"])
                 failed = True
             if "transform" in link:
                 print(link["transform"],link["matched_packets"],"complete packets")

@@ -1,9 +1,10 @@
 """Single-clock stream diagnostics. Keep only bounded fault windows."""
 from collections import Counter, deque
 from .waveform import waveform
+from .diagnosis import explain
 
 HINTS = {
-    "withdrawn": "Check whether VALID clears before VALID and READY are both high.",
+    "withdrawn": "Inspect pause, flush and VALID-clear logic on the source.",
     "payload": "Check the source read pointer and payload register enable during backpressure.",
     "control": "Check that packet counters and sidebands advance with the held beat.",
     "unknown": "Check reset, uninitialized drivers and waveform dump coverage.",
@@ -52,6 +53,10 @@ class Monitor:
         if len(self.events) < self.limit:
             event = dict(kind=kind, detail=detail, hint=HINTS[kind],
                          time=row["time"], edge=row["edge"], window=[*self.history, row])
+            if kind in ("withdrawn", "payload", "control"):
+                start = row["edge"] - self.run
+                event["hint"] = (f"Backpressure began at edge {start}. "
+                                 f"The source must hold the offer until acceptance. {HINTS[kind]}")
             self.events.append(event)
             self.pending.append(event)
 
@@ -198,5 +203,10 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         clock_name = clock or next(n for n,c in v.names.items() if c==clk)
         if writer:
             writer.db.execute("INSERT INTO capture VALUES(?,?,?)",(v.scale,clock_name,edges))
+        paths = [t.report() for t in trackers]
+        for path in paths:
+            problem = path["first_problem"]
+            if problem:
+                problem["hint"] = explain(problem)
         return dict(scale=v.scale, edges=edges, clock=clock_name,
-                    reset=aliases, active_high=active, paths=[t.report() for t in trackers], streams=[m.report() for m in monitors])
+                    reset=aliases, active_high=active, paths=paths, streams=[m.report() for m in monitors])

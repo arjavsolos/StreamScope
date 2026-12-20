@@ -59,6 +59,20 @@ class Analysis(unittest.TestCase):
         self.path.write_text(text)
         return analyze(self.path, **options)["streams"][0]
 
+    def test_withdrawal_hint(self):
+        event = self.run_trace(["", "", "0a"])["events"][0]
+        self.assertEqual(event["edge"], 3)
+        self.assertIn("Backpressure began at edge 1.", event["hint"])
+
+    def test_mask_diagnosis(self):
+        from streamscope.diagnosis import explain
+        for prefix in ("", "t"):
+            hint = explain(dict(reason="Mismatch",
+                expected={prefix+"keep": 1, prefix+"data": 17},
+                actual={prefix+"keep": 0, prefix+"data": 0}))
+            self.assertIn("TKEEP differs", hint)
+            self.assertNotIn("TDATA differs", hint)
+
     def test_window(self):
         port = self.run_trace(["", "b100000001 c", "1b b10 c 1e", "0a"], stall_limit=2)
         self.assertEqual(port["counts"], {"stall":1,"control":1,"payload":1})

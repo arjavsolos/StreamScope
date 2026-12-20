@@ -51,7 +51,9 @@ for(const path of report.paths){
   if(path.first_problem){
     const f=path.first_problem;
     card.append(node("p","Edge "+f.edge+" · "+f.reason));
-    const details=node("code",JSON.stringify(f));
+    if(f.hint)card.append(node("p",f.hint));
+    const {hint,...evidence}=f;
+    const details=node("code",JSON.stringify(evidence));
     details.style.overflowWrap="anywhere";
     card.append(details);
   }

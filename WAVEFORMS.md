@@ -212,3 +212,13 @@ Exact waveform aliases collapse to one candidate. Controls must be scalar
 and data byte aligned. Check handshake semantics and add any relevant
 sidebands yourself. Arbitrary names such as offer/accept still require a
 manual map unless a recognizable alias exists. Existing files are protected.
+
+### Read a diagnosis
+
+The CLI and offline report show suggested checks alongside the observation.
+JSON exposes them as `streams[].events[].hint`, `paths[].first_problem.hint`
+and `links[].issue.hint` when those findings exist. For a withdrawn offer,
+inspect the interval from the reported start of backpressure through the
+event edge. If KEEP and data differ together, verify the byte mask first.
+These suggestions use local rules. They cannot identify the responsible
+RTL assignment from the waveform alone.
