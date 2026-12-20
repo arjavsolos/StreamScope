@@ -1,4 +1,4 @@
-module tb_capture;
+module tb_capture #(parameter integer DEMO=1);
     bit clk,reset_n,aw,w,b,ar,r;
     bit [11:0] address;
     bit [31:0] data;
@@ -6,9 +6,12 @@ module tb_capture;
     wire awr,wr,arready,bv,rv,frozen;
     wire [1:0] br,rr;
     wire [31:0] value;
-    streamscope_trace #(.DEMO(1)) dut(
+    bit valid,ready,last;
+    bit [3:0] keep;
+    bit [31:0] word_in;
+    streamscope_trace #(.DEMO(DEMO)) dut(
         .clk(clk),.reset_n(reset_n),.frozen(frozen),
-        .probe_valid(1'b0),.probe_ready(1'b0),.probe_last(1'b0),.probe_keep(4'b0),.probe_data(32'b0),
+        .probe_valid(valid),.probe_ready(ready),.probe_last(last),.probe_keep(keep),.probe_data(word_in),
         .s_axi_awaddr(address),.s_axi_araddr(address),.s_axi_arprot(3'b0),.s_axi_awprot(3'b0),
         .s_axi_awvalid(aw),.s_axi_wvalid(w),.s_axi_bready(b),.s_axi_arvalid(ar),.s_axi_rready(r),
         .s_axi_wdata(data),.s_axi_wstrb(strb),.s_axi_awready(awr),.s_axi_wready(wr),
@@ -45,6 +48,24 @@ module tb_capture;
         address=0; strb=0; write_reg(1); repeat(310) tick();
         if (frozen) $fatal;
         strb=1; write_reg(1);
+        if (DEMO==0) begin
+            // Upper bytes change while disabled. On acceptance the low
+            // byte and LAST both change, so the event mask must be 6.
+            valid=1; keep=1; word_in=32'h12345640; tick();
+            word_in=32'hffffff40; tick();
+            ready=1; last=1; word_in=32'hffffff41; tick();
+            valid=0; repeat(33) tick();
+            if (!frozen) $fatal;
+            read_reg(4,0,v); if ((v&255)!=13) $fatal;
+            read_reg(8,0,flags);
+            if ((v>>8)!=flags+32) $fatal;
+            read_reg(2048+(flags-2)*8,0,v); if (v!=32'hffffff40) $fatal;
+            read_reg(2048+(flags-1)*8,0,v); if (v!=32'hffffff41) $fatal;
+            read_reg(2052+(flags-1)*8,0,v); if (v!=113) $fatal;
+            read_reg(2048+(flags+32)*8,1,v);
+            $display("PASS passive probe, byte enables, combined faults and short window");
+            $finish;
+        end
         repeat(300) tick();
         if (!frozen) $fatal;
         read_reg(4,0,v); if (v!=32'h10019) $fatal;
