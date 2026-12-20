@@ -68,6 +68,8 @@ def byte_tokens(beat):
 
 class ByteTracker(Tracker):
     """Compare one ordered logical byte stream across arbitrary beat widths."""
+    source_tokens = staticmethod(byte_tokens)
+
     def __init__(self, source, sink, depth):
         super().__init__(source,sink,depth)
         self.packets = self.offset = 0
@@ -78,7 +80,7 @@ class ByteTracker(Tracker):
         if reset is not False or src is None or dst is None:
             self.offset = 0
             return super().step(edge,reset,src,dst)
-        for token,lane in byte_tokens(src):
+        for token,lane in self.source_tokens(src):
             self.queue.append((edge,token,lane))
         for actual,lane in byte_tokens(dst):
             if not self.queue:

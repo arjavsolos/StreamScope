@@ -95,3 +95,23 @@ python -m streamscope.benchmark --trials 2500000
 The first command needs Python and Bash. The second adds Verilator, make and a C++20 compiler. It dumps the actual trace testbench and checks events at edges 819, 1376 and 1933. It also runs a generated SVA checker against one legal and one illegal lane change. GitHub Actions runs this suite on pushes and pull requests. The optional `python tests/browser_wave.py` test uses Playwright and Chromium. Set CHROMIUM to the browser executable if needed.
 
 The large benchmark generates two temporary files in sequence. Allow about 400 MB free. Each trial has two edges. Across five million clean edges there were no findings. Across five million injected edges there were 625,000 withdrawals, 1,250,000 control changes and 625,000 payload changes. These are aggregate counts on deterministic synthetic traces. The smaller regression also checks individual event edges. Neither measures performance on customer designs or hardware.
+
+## Verify packet transformations
+
+Use a transformation when a block deliberately edits an ordered packet stream. Example after running `bash benchmarks/ethernet/run.sh` from the repo root:
+
+```sh
+python -m streamscope analyze build/eth/ethernet.vcd --clock ethernet.clk --reset-high ethernet.rst --interface ethernet.s_axis --interface ethernet.m_axis --transform ethernet.s_axis ethernet.m_axis ethernet --strict --require-drained
+```
+
+Repeat `--transform SOURCE SINK RULE` for separate paths. Each rule consumes packets with TLAST on both sides. Only accepted TKEEP-enabled data bytes count, in ascending lane order. Position bytes on the input are unsupported. The stream must be ordered, non-interleaved and start empty. ID, DEST and USER are outside this comparison.
+
+| Rule | Expected output per input packet |
+|---|---|
+| ethernet | Zero-pad to at least 60 bytes then append four little-endian CRC-32 bytes over the padded body |
+| crc32 | Append the four little-endian CRC-32 bytes directly |
+| pad=60 | Extend shorter packets with zero bytes to 60 bytes |
+| prefix=deadbeef | Prepend the specified hexadecimal bytes |
+| strip=14 | Remove exactly 14 leading bytes, failing on shorter packets |
+
+The first mismatch includes its output edge, one-based packet and zero-based output byte offset. A region identifies where the observed output diverged from the model. It cannot prove which RTL statement caused it. An empty result packet still requires TLAST. Prefix bytes are timed from the first accepted input beat and generated trailer bytes from the last. The default queue holds 4096 outstanding byte and boundary tokens. Increase --depth for larger backlogs. Reset clears outstanding comparisons. Use --strict with --require-drained to fail on mismatches and unfinished captures.

@@ -39,6 +39,8 @@ def main(argv=None):
     run.add_argument("--clock")
     run.add_argument("--map", type=Path, help="JSON interface pin mappings instead of discovery")
     run.add_argument("--track", nargs=2, action="append", default=[], metavar=("SOURCE","SINK"))
+    run.add_argument("--transform", nargs=3, action="append", default=[],
+                     metavar=("SOURCE","SINK","RULE"), help="ethernet, crc32, pad=N, prefix=HEX or strip=N")
     run.add_argument("--depth", type=int, default=4096)
     run.add_argument("--require-drained", action="store_true")
     resets = run.add_mutually_exclusive_group()
@@ -104,7 +106,7 @@ def main(argv=None):
                 raise ValueError("Mapping must be an object")
         report = analyze(args.file, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
                          reset_high=args.reset_high, no_reset=args.no_reset,
-                         interfaces=args.interface, limit=args.limit, track=args.track, depth=args.depth,
+                         interfaces=args.interface, limit=args.limit, track=args.track, transforms=args.transform, depth=args.depth,
                          stall_limit=args.stall_limit, packet_size=args.packet_size)
         paths = [args.file] + ([args.json] if args.json else []) + ([] if args.no_html else [args.html])
         if args.map:
@@ -138,7 +140,11 @@ def main(argv=None):
             if link["first_problem"]:
                 print(link["first_problem"])
                 failed = True
-            if args.require_drained and link["pending"]:
+            if "transform" in link:
+                print(link["transform"],link["matched_packets"],"complete packets")
+                if link["incomplete_input"]:
+                    print("Incomplete input packet")
+            if args.require_drained and (link["pending"] or link.get("incomplete_input")):
                 return 1
         return int(missing or (args.strict and failed))
     except (ValueError, OSError, EOFError) as exc:

@@ -29,3 +29,23 @@ for side,total in [("s",sum(sizes)),("m",sum(max(60,n)+4 for n in sizes))]:
         raise SystemExit(f"Unexpected {side} protocol results")
     print(side,stats)
 print("PASS 67 frames including padding, payload and CRC-32")
+
+# Replay actual accepted frame contents with one controlled bit change per run.
+from streamscope.transform import TransformTracker
+
+
+def beat(byte, last):
+    return dict(tdata=byte,tlast=last,tkeep=1,tstrb=1)
+
+
+frame = bytes.fromhex(frames[0])
+for offset,region in [(0,"payload"),(20,"padding"),(63,"FCS")]:
+    tracker = TransformTracker("input","output",128,"ethernet")
+    for i in range(14):
+        tracker.step(i+1,False,beat((14+13*i)%256,i==13),{})
+    for i,byte in enumerate(frame):
+        tracker.step(i+15,False,{},beat(byte ^ int(i==offset),i==63))
+    problem = tracker.problem
+    if not problem or (problem["region"],problem["byte_offset"])!=(region,offset):
+        raise SystemExit(f"Wrong diagnosis for {region}: {problem}")
+    print("PASS",problem["reason"])

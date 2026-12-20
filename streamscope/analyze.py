@@ -140,7 +140,7 @@ class Monitor:
 
 
 def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
-            interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None):
+            interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None, transforms=()):
     if min(limit, stall_limit, packet_size) < 0:
         raise ValueError("Thresholds must be nonnegative")
     opener = gzip.open if str(path).endswith(".gz") else open
@@ -176,6 +176,12 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
                 trackers.append(ByteTracker(src,dst,depth))
             else:
                 trackers.append(Tracker(src,dst,depth))
+        for src,dst,rule in transforms:
+            from .transform import TransformTracker
+            endpoints = {p.name for p in selected if "tlast" in p.pins}
+            if not {src,dst} <= endpoints:
+                raise ValueError("Select two packet interfaces with TLAST")
+            trackers.append(TransformTracker(src,dst,depth,rule))
         wanted = {code for p in selected for code in p.pins.values()} | {rst}
         edges = 0
         for edges,(time,state) in enumerate(v.edges(clk,wanted),1):

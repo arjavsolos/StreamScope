@@ -45,6 +45,7 @@ report.streams.forEach((s,i)=>get("port").add(new Option(s.name+" · "+s.width+"
 for(const path of report.paths){
   const card=node("article","");
   card.append(node("b",path.source+" → "+path.sink));
+  if(path.transform)card.append(node("div","Transformation · "+path.transform+(path.incomplete_input?" · unfinished input packet":"")));
   const delay=path.matched?path.min_latency+" / "+path.mean_latency.toFixed(2)+" / "+path.max_latency:"—";
   card.append(node("div",path.matched+(path.unit==="bytes"?" bytes matched · "+path.matched_packets+" packets · ":" beats matched · ")+path.pending+(path.unit==="bytes"?" pending tokens · ":" pending · ")+path.flushed+" reset-flushed · peak queue "+path.peak+" · min / mean / max clocks "+delay));
   if(path.first_problem){
