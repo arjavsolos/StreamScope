@@ -102,6 +102,86 @@
         "design"
       ],
       "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Discover VCD signals",
+      "type": "process",
+      "command": "python3",
+      "windows": {
+        "command": "py"
+      },
+      "args": [
+        "-m",
+        "streamscope",
+        "list",
+        "${file}"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Analyze current VCD",
+      "type": "process",
+      "command": "python3",
+      "windows": {
+        "command": "py"
+      },
+      "args": [
+        "-m",
+        "streamscope",
+        "analyze",
+        "${file}",
+        "--html",
+        "${workspaceFolder}/streamscope_report.html"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Check APB waveform",
+      "type": "process",
+      "command": "python3",
+      "windows": {
+        "command": "py"
+      },
+      "args": [
+        "-m",
+        "streamscope",
+        "apb",
+        "${file}"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Test waveform software",
+      "type": "process",
+      "command": "python3",
+      "windows": {
+        "command": "py"
+      },
+      "args": [
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests",
+        "-p",
+        "test_wave*.py"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Benchmark analyzer",
+      "type": "process",
+      "command": "python3",
+      "windows": {
+        "command": "py"
+      },
+      "args": [
+        "-m",
+        "streamscope.benchmark",
+        "--trials",
+        "4096"
+      ],
+      "problemMatcher": []
     }
   ],
   "inputs": [
