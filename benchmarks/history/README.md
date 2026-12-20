@@ -11,4 +11,4 @@ The local stimulus sends bytes 1 through 32 as four eight-byte packets per path,
 | 8-bit bypass | 32 | 0 | 32 |
 | 8-to-32-bit adapter | 8 | 0 | 32 |
 
-Both revisions preserve packet counts and show no hold violations. The equal-width tracker finds the first bypass mismatch at rising edge 4. The old output marks the byte absent. StreamScope displays disabled bytes as zero, which says nothing about the raw data wire. The width-changing case uses the benchmark's explicit valid-byte expectation. The standard beat tracker cannot compare those unequal widths. This reproduces one historical defect under two configurations.
+Both revisions preserve packet counts and show no hold violations. The equal-width tracker finds the first bypass mismatch at rising edge 4. The old output marks the byte absent. StreamScope displays disabled bytes as zero, which says nothing about the raw data wire. The byte tracker detects the early packet end at edge 12 on the 8-to-32 path. The first expected byte was accepted at edge 4. The fixed converter matches all 32 bytes and four packet ends. This reproduces one historical defect under two configurations.

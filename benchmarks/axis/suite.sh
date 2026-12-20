@@ -20,10 +20,7 @@ args=()
 for path in "${files[@]}"; do
     name=$(basename "$path" .v)
     args+=(--interface "suite.$name.s" --interface "suite.$name.m")
-    case "$name" in
-        axis_adapter|axis_fifo_adapter) ;;
-        *) args+=(--track "suite.$name.s" "suite.$name.m") ;;
-    esac
+    args+=(--track "suite.$name.s" "suite.$name.m")
 done
 python3 -m streamscope analyze build/suite/suite.vcd --clock suite.clk --reset-high suite.rst \
     "${args[@]}" --strict --require-drained --html build/suite/report.html --json build/suite/report.json
@@ -32,7 +29,7 @@ import json
 from pathlib import Path
 
 report = json.loads(Path("build/suite/report.json").read_text())
-if len(report["streams"])!=20 or len(report["paths"])!=8:
+if len(report["streams"])!=20 or len(report["paths"])!=10:
     raise SystemExit("Incomplete suite")
 for stream in report["streams"]:
     s=stream["stats"]
@@ -40,7 +37,7 @@ for stream in report["streams"]:
     if (s["bytes"],s["packets"],s["beats"])!=(1920,64,beats) or not s["stalled"]:
         raise SystemExit(f"Unexpected traffic on {stream['name']}: {s}")
 for path in report["paths"]:
-    if path["matched"]!=512 or path["flushed"]:
+    if path["matched"]!=(1920 if path.get("unit")=="bytes" else 512) or path["flushed"]:
         raise SystemExit(f"Incomplete comparison: {path}")
 print("PASS ten modules, 640 packets, 19200 output bytes")
 PY

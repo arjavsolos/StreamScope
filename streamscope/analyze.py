@@ -166,13 +166,16 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         monitors = [Monitor(p,limit,stall_limit,packet_size) for p in selected]
         trackers = []
         for src, dst in track:
-            from .path import Tracker
+            from .path import Tracker, ByteTracker
             by_name = {p.name:p for p in selected}
             if src not in by_name or dst not in by_name:
                 raise ValueError("Both path endpoints must be selected")
             if by_name[src].width != by_name[dst].width:
-                raise ValueError("Path comparison requires equal data widths")
-            trackers.append(Tracker(src,dst,depth))
+                if ("tlast" in by_name[src].pins) != ("tlast" in by_name[dst].pins):
+                    raise ValueError("Byte comparison requires TLAST on both sides or neither")
+                trackers.append(ByteTracker(src,dst,depth))
+            else:
+                trackers.append(Tracker(src,dst,depth))
         wanted = {code for p in selected for code in p.pins.values()} | {rst}
         edges = 0
         for edges,(time,state) in enumerate(v.edges(clk,wanted),1):

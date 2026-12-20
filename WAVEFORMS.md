@@ -53,7 +53,9 @@ Use `--map pins.json` in place of discovery. Use lowercase role keys and exact V
 streamscope analyze system.vcd --clock tb.clk --track tb.input_axis tb.output_axis --depth 4096 --strict --require-drained
 ```
 
-Use this for a transparent, ordered, one-to-one stream with matching data and sidebands. Each input acceptance queues one beat. The output acceptance compares with the oldest input, allowing zero-cycle bypass. Latency is in rising clock edges. Repeat `--track` for multiple adjacent paths. Expect an empty pipeline at capture start. Reset flushes pending entries. The report stops each comparison at its first mismatch, unknown sample, unmatched output or queue overflow. Pending input at EOF is inconclusive unless the test guarantees drainage. Filters, width conversion, packet edits and reordering require a different model.
+For equal widths use this for a transparent, ordered, one-to-one stream with matching data and sidebands. Each input acceptance queues one beat. The output acceptance compares with the oldest input, allowing zero-cycle bypass. Latency is in rising clock edges. Repeat `--track` for multiple adjacent paths. Expect an empty pipeline at capture start. Reset flushes pending entries. The report stops each comparison at its first mismatch, unknown sample, unmatched output or queue overflow. Pending input at EOF is inconclusive unless the test guarantees drainage. Filters, packet edits and reordering require a different model.
+
+For unequal widths the same command automatically compares bytes from low to high lane across accepted transfers. TKEEP removes null lanes. TSTRB distinguishes position bytes from payload. Packet ends are checked independently, including empty packets. Provide TLAST on both endpoints or neither. Use this for a single ordered stream without interleaving. ID, DEST and USER are outside this byte comparison. Latency is per matched byte including positions. Queue depth, pending and flushed counts include packet-end markers. A missing byte may only become detectable when the output ends a packet. Use both --strict and --require-drained for a complete regression.
 
 ### Coverage and regression gates
 

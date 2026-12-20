@@ -46,8 +46,14 @@ for(const path of report.paths){
   const card=node("article","");
   card.append(node("b",path.source+" → "+path.sink));
   const delay=path.matched?path.min_latency+" / "+path.mean_latency.toFixed(2)+" / "+path.max_latency:"—";
-  card.append(node("div",path.matched+" matched · "+path.pending+" pending · "+path.flushed+" reset-flushed · peak queue "+path.peak+" · min / mean / max clocks "+delay));
-  if(path.first_problem)card.append(node("code",JSON.stringify(path.first_problem)));
+  card.append(node("div",path.matched+(path.unit==="bytes"?" bytes matched · "+path.matched_packets+" packets · ":" beats matched · ")+path.pending+(path.unit==="bytes"?" pending tokens · ":" pending · ")+path.flushed+" reset-flushed · peak queue "+path.peak+" · min / mean / max clocks "+delay));
+  if(path.first_problem){
+    const f=path.first_problem;
+    card.append(node("p","Edge "+f.edge+" · "+f.reason));
+    const details=node("code",JSON.stringify(f));
+    details.style.overflowWrap="anywhere";
+    card.append(details);
+  }
   get("overview").append(card);
 }
 function focusEvent(e,button){

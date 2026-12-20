@@ -133,7 +133,7 @@ def main(argv=None):
                 print(f"  @{e['time']} {e['kind']} — {e['detail']}")
             failed |= bool(port["counts"] or not s["cycles"])
         for link in report["paths"]:
-            print(link["source"], "→", link["sink"], link["matched"], "matched,",
+            print(link["source"], "→", link["sink"], link["matched"], link.get("unit","beats"), "matched,",
                   link["pending"], "pending, mean latency", link["mean_latency"], "clocks")
             if link["first_problem"]:
                 print(link["first_problem"])
