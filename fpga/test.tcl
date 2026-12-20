@@ -5,3 +5,11 @@ if {$top ne "stream_selftest" || [llength $paths]!=2 || $part ne "xc7z010clg400-
 set argv [list "../bad" dry]
 if {![catch {source [file join $here project.tcl]} err] || $err ne "Invalid FPGA part"} {error "Unsafe part"}
 puts "PASS project manifest"
+proc get_ports {port} {return $port}
+proc create_clock {args} {
+    if {$args ne "-name stream_clk -period 8.000 clk"} {error "Wrong timing constraint"}
+    set ::clock_ok 1
+}
+source [file join $here core.xdc]
+if {![info exists clock_ok]} {error "Missing clock"}
+puts "PASS clock constraint"

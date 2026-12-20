@@ -20,3 +20,19 @@ create_project -force streamscope $out -part $part
 add_files -norecurse $paths
 set_property top $top [current_fileset]
 update_compile_order -fileset sources_1
+set xdc [file join $root fpga core.xdc]
+add_files -fileset constrs_1 -norecurse $xdc
+# Run explicitly in memory so no I/O buffers or board pinout are assumed.
+synth_design -mode out_of_context -top $top -part $part
+if {[llength [get_clocks stream_clk]] != 1} {error "Missing clock"}
+opt_design
+place_design
+route_design
+report_route_status -file [file join $out routing.rpt]
+report_utilization -hierarchical -file [file join $out utilization.rpt]
+report_timing_summary -delay_type min_max -report_unconstrained -file [file join $out timing.rpt]
+write_checkpoint -force [file join $out routed.dcp]
+foreach delay {max min} {
+    set p [get_timing_paths -delay_type $delay -max_paths 1]
+    if {![llength $p] || [get_property SLACK $p] < 0} {error "$delay timing check failed"}
+}
