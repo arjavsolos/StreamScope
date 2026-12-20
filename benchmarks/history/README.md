@@ -18,3 +18,12 @@ Both revisions preserve packet counts and show no hold violations. The equal-wid
 Run `bash benchmarks/history/pause.sh` with the same prerequisites. This tests the synchronous FIFO from [the parent](https://github.com/alexforencich/verilog-axis/blob/7823b916bfd298441d5fdabf0b03d0ae8dc210e8/rtl/axis_fifo.v) and [the pause fix](https://github.com/alexforencich/verilog-axis/commit/e493c6cdb4fd20939b7b9a613e9ab6fd7395ada2). Both unmodified revisions see two four-word frames. The local testbench requests a frame-aware pause at edge 11 while the receiver is blocking the first word.
 
 The old FIFO acknowledges at edge 12 and withdraws VALID. The corrected FIFO holds its offer, delivers the first frame on edges 16 through 19 and acknowledges at edge 20. The accepted data scoreboard passes on both runs. Strict protocol checking must fail only on the parent. Compare build/pause/before/report.html and build/pause/after/report.html. This experiment covers one synchronous configuration and does not test the asynchronous FIFO.
+
+## Combined pipeline regression
+
+Run `bash benchmarks/history/pipeline.sh` to simulate both revision pairs
+and verify the exit codes and JSON from `pipeline --strict`. The adapter
+bypass diverges at edge 4 on KEEP. The FIFO matches eight transfers even
+on the broken revision, so its withdrawal must independently fail the gate.
+Both corrected revisions must pass. Each waveform gets a neighboring
+`.vcd.pipeline.json` file. The existing byte tracker covers width conversion.

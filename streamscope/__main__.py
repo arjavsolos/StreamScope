@@ -17,6 +17,7 @@ def main(argv=None):
     pipe.add_argument("stages", nargs="+")
     pipe.add_argument("--max-latency", type=int)
     pipe.add_argument("--json", action="store_true")
+    pipe.add_argument("--strict", action="store_true", help="Also gate on recorded interface findings")
     example = sub.add_parser("demo", help="Write a small, reproducible VCD")
     example.add_argument("file", type=Path)
     example.add_argument("--clean", action="store_true")
@@ -127,6 +128,9 @@ def main(argv=None):
                          reset_high=args.reset_high, no_reset=args.no_reset,
                          interfaces=args.interface, limit=args.limit, track=args.track, transforms=args.transform, depth=args.depth,
                          stall_limit=args.stall_limit, packet_size=args.packet_size)
+            if writer:
+                writer.db.executemany("INSERT INTO findings VALUES(?,?)",
+                                      [(p["name"], json.dumps(p["counts"])) for p in report["streams"]])
         if not args.no_html:
             from .report import render
             args.html.write_text(render(report), encoding="utf-8")

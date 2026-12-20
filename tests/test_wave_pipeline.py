@@ -16,6 +16,8 @@ class Pipeline(unittest.TestCase):
             path = Path(root)/"test.db"
             with closing(sqlite3.connect(path)) as db:
                 db.executescript(SCHEMA)
+                db.executemany("INSERT INTO findings VALUES(?,?)",
+                               [(name, json.dumps({"withdrawn": 1} if name == "c" else {})) for name in "abc"])
                 for delay, (name, data) in enumerate(zip("abc", ("1234", "1234", output))):
                     if name == "c":
                         delay += extra
@@ -26,6 +28,9 @@ class Pipeline(unittest.TestCase):
             with redirect_stdout(io.StringIO()) as out:
                 code = main(["pipeline", str(path), "a", "b", "c", "--json", *options])
             result = json.loads(out.getvalue())
+            if "--strict" in options:
+                self.assertEqual(code, 1)
+                self.assertEqual(result["findings"], {"c": {"withdrawn": 1}})
             self.assertEqual(code, int(not result["passed"]))
             self.assertEqual(result["links"][0]["matched"], 4)
             return result["links"][1]["issue"]
@@ -48,3 +53,6 @@ class Pipeline(unittest.TestCase):
     def test_latency(self):
         issue = self.check_path("1234", "--max-latency", "1", extra=1)
         self.assertEqual(issue["reason"], "latency exceeded")
+
+    def test_strict_with_intact_data(self):
+        self.assertIsNone(self.check_path("1234", "--strict"))

@@ -178,3 +178,8 @@ samples and reset events. A truncated capture can leave pending inputs.
 A one-beat shift matching up to three following beats suggests insertion
 or loss. Repeated values and multiple errors make these hints ambiguous.
 Use the existing byte or transform checks for width or payload changes.
+
+Add `--strict` to `pipeline` to fail on any recorded finding for a named
+stage, including configured stall and packet checks. JSON separates these
+counts in `findings` from link mismatches. Reanalyze older captures into a
+fresh database for strict mode. Ordinary comparison still accepts older files.

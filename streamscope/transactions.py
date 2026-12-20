@@ -8,6 +8,7 @@ from contextlib import contextmanager, closing, nullcontext
 
 SCHEMA = """
 CREATE TABLE capture(scale TEXT, clock TEXT, edges INTEGER);
+CREATE TABLE findings(stream TEXT PRIMARY KEY, counts TEXT);
 CREATE TABLE beats(
     stream TEXT, beat INTEGER, packet INTEGER, edge INTEGER, tick TEXT,
     wait INTEGER, data TEXT, keep TEXT, strb TEXT, last INTEGER,

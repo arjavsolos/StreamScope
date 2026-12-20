@@ -78,10 +78,22 @@ def run(args):
         for name in names:
             if not db.execute("SELECT 1 FROM beats WHERE stream=? LIMIT 1", (name,)).fetchone():
                 raise ValueError(f"No accepted transfers for {name}")
+        findings = {}
+        if args.strict:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='findings'").fetchone():
+                raise ValueError("Rebuild the database with analyze --db to record findings")
+            for name in names:
+                row = db.execute("SELECT counts FROM findings WHERE stream=?", (name,)).fetchone()
+                if not row:
+                    raise ValueError(f"Missing findings for {name}")
+                counts = json.loads(row[0])
+                if counts:
+                    findings[name] = counts
         links = [compare(db, a, b, args.max_latency) for a, b in zip(names, names[1:])]
     first = next((link for link in links if link["issue"]), None)
+    passed = first is None and not findings
     if args.json:
-        print(json.dumps(dict(links=links, passed=first is None)))
+        print(json.dumps(dict(links=links, passed=passed, findings=findings)))
     else:
         for link in links:
             print(link["source"], "->", link["sink"], link["matched"], "matched, peak latency",
@@ -96,4 +108,6 @@ def run(args):
                         print("   ", side, "beat", row["beat"], "packet", row["packet"],
                               "edge", row["edge"], "tick", row["tick"],
                               *(f"{key}={row[key]}" for key in fields))
-    return int(first is not None)
+        for name, counts in findings.items():
+            print("Interface findings", name, counts)
+    return int(not passed)
