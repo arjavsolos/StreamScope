@@ -31,3 +31,5 @@ run_trace_test() {
 }
 run_trace_test tb_traffic trace/stream_traffic.sv
 run_trace_test tb_ring trace/trace_ring.sv
+run_trace_test tb_trace rtl/axis_monitor.sv trace/*.sv
+yowasp-yosys -p 'read_verilog -sv rtl/axis_monitor.sv trace/*.sv; synth_xilinx -family xc7 -top axis_trace -noiopad -noclkbuf; check -assert; select -assert-any t:RAMB18E1 t:RAMB36E1' >build/ring-map.log
