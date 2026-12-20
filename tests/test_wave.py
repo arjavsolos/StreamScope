@@ -164,3 +164,11 @@ $var wire 2 j out_tkeep [1:0] $end
         self.run_trace(["0b","0a"])
         current.write_text(json.dumps(analyze(self.path)))
         self.assertEqual(main(args+["--allow-drop","100","--allow-stall-growth","1"]),1)
+
+    def test_checker(self):
+        self.run_trace([""])
+        from streamscope.assertions import generate
+        code = generate(self.path, "top.m_axis")
+        self.assertIn("tkeep[1] |=> $stable(tdata[8 +: 8])",code)
+        self.assertIn("tlast_hold",code)
+        self.assertNotIn("byte_2:",code)

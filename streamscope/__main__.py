@@ -19,6 +19,10 @@ def main(argv=None):
     diff.add_argument("current", type=Path)
     diff.add_argument("--allow-drop", type=float, default=0, help="Utilization percentage points")
     diff.add_argument("--allow-stall-growth", type=int, default=0, help="Additional consecutive cycles")
+    sva = sub.add_parser("assertions", help="Generate a standalone SystemVerilog checker")
+    sva.add_argument("file", type=Path)
+    sva.add_argument("--interface")
+    sva.add_argument("--out", type=Path, required=True)
     listing = sub.add_parser("list", help="Discover stream names")
     listing.add_argument("file", type=Path)
     run = sub.add_parser("analyze", help="Check sampled AXI4-Stream offers")
@@ -48,6 +52,12 @@ def main(argv=None):
             for issue in issues:
                 print("FAIL",issue)
             return int(bool(issues))
+        if args.action == "assertions":
+            from .assertions import generate
+            code = generate(args.file,args.interface)
+            with args.out.open("x",encoding="ascii") as output:
+                output.write(code)
+            return 0
         if args.action == "demo":
             from .examples import demo, inject, write_vcd
             if args.trials < 0 or args.file.suffix != ".vcd":
