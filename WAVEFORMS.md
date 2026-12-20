@@ -1,0 +1,95 @@
+# Debugging a simulation with StreamScope 0.3
+
+## Get started
+
+Use Python 3.10+ from the repository root. Either run `python -m streamscope` directly or install into a virtual environment with `python -m pip install .` to use the `streamscope` command below. The package runs locally with the Python standard library. No FPGA, browser server, tool license or API key is required for analysis. Your simulator must export digital VCD or gzip-compressed VCD with a .gz extension.
+
+```sh
+streamscope demo broken.vcd
+streamscope demo clean.vcd --clean
+streamscope list broken.vcd
+streamscope analyze clean.vcd --strict --json baseline.json --html clean.html
+streamscope analyze broken.vcd --json current.json --html current.html
+streamscope compare baseline.json current.json
+```
+
+The final command should return 1 because new findings are expected. In current.html select the first event. The source offers 40 while stalled and changes to 41 at acceptance. The second event is a change to LAST. Only reset-free cycles contribute to utilization. For automatic CI use `--strict` on the analysis command. Success returns 0, a failed gate returns 1 and input or argument errors return 2. Output HTML and JSON files replace existing files at those locations. Keep them private since they contain sampled data. Demo and assertion generation require new output files.
+
+VS Code provides tasks for discovery, analyzing the active VCD, APB checks, tests and a small benchmark. For very large captures run the CLI directly without opening the file in the editor.
+
+## Inspect your own design
+
+```sh
+streamscope list design.vcd.gz
+streamscope analyze design.vcd.gz --clock tb.clk --reset-n tb.reset_n --interface tb.dut.m_axis --stall-limit 32 --packet-size 16 --json run.json
+```
+
+Replace paths with your names. Discovery matches a common prefix plus TVALID, TREADY and TDATA in the same scope. Names are matched case-insensitively for role suffixes. Prefixes must agree. A bare tvalid/tready/tdata group uses its scope as its label. Use `--interface` more than once to restrict the report. Multiple module scopes can describe the same wires. Do not add those counters together.
+
+- One rising-edge domain per invocation. Supply the full clock path when several candidates exist. Select interfaces synchronous to that clock. The parser samples the last values before the timestamp containing a known 0 to 1 transition. Reset or stimulus driven at that same timestamp takes effect at the next edge. Dump all relevant pins and drive stimulus before the edge. Same-timestamp glitches, analog quantities and simulator delta ordering cannot be reconstructed.
+- Conventional reset names include reset_n, rst_n, aresetn, rst and reset. Choose `--reset-high tb.rst`, `--reset-n tb.rst_n` or `--no-reset` explicitly when needed. Unrecognized reset names are ignored unless supplied. The edge index counts reset edges. Utilization uses accepted beats divided by sampled non-reset edges, including uncertain edges.
+- Use packed byte-aligned vectors. Missing KEEP enables every lane. Missing STRB follows KEEP. LAST defaults low. The display zeroes disabled bytes. X or Z on a required active value interrupts comparison and creates an unknown event. An unfinished offer at EOF is marked pending. Missing events from an incomplete dump cannot prove correctness.
+- Checks cover VALID withdrawal, enabled data changes and changes to KEEP, LAST, STRB, USER, ID and DEST during a stall. They do not validate all AXI rules. Long stalls are legal and only flagged at the chosen threshold. Fixed packet checking assumes the capture starts at a packet boundary and counts accepted beats. The first missing LAST at the expected end is reported, then checking resynchronizes at the next accepted LAST.
+- The default limit is 100 saved event windows per interface. Each includes up to four previous and four later edges. `--limit 0` keeps counts only. `--no-html` skips the report. The parser streams changes and bounds history by the selected limit. Labels, recommendations and suspected causes still require engineering review.
+
+### Custom signal names
+
+Use `--map pins.json` in place of discovery. Use lowercase role keys and exact VCD paths. Clock and reset use their own options.
+
+```json
+{
+  "tx": {
+    "tvalid": "tb.send",
+    "tready": "tb.accept",
+    "tdata": "tb.word",
+    "tlast": "tb.end_packet"
+  }
+}
+```
+
+### Compare two sites in a pipeline
+
+```sh
+streamscope analyze system.vcd --clock tb.clk --track tb.input_axis tb.output_axis --depth 4096 --strict --require-drained
+```
+
+Use this for a transparent, ordered, one-to-one stream with matching data and sidebands. Each input acceptance queues one beat. The output acceptance compares with the oldest input, allowing zero-cycle bypass. Latency is in rising clock edges. Repeat `--track` for multiple adjacent paths. Expect an empty pipeline at capture start. Reset flushes pending entries. The report stops each comparison at its first mismatch, unknown sample, unmatched output or queue overflow. Pending input at EOF is inconclusive unless the test guarantees drainage. Filters, width conversion, packet edits and reordering require a different model.
+
+### Coverage and regression gates
+
+```sh
+streamscope analyze clean.vcd --require stall_release --require partial --strict --no-html
+streamscope compare baseline.json current.json --allow-drop 2 --allow-stall-growth 3
+```
+
+The coverage panel counts observed traffic patterns including idle, transfer, back_to_back, stall, stall_release and multi_stall. The last counts runs that reach two cycles. LAST enables last and stalled_last. KEEP enables partial. A hit records stimulus, even if the beat has another error. Require bins only where supported.
+
+Compare reports from the same workload, clock, reset, interface set and thresholds. Growth budgets are utilization percentage points and additional consecutive stall cycles. Added or missing interfaces, width changes, unknown cycles and an increase in total findings also fail comparison. An equal number of different findings can pass comparison. Always use strict analysis as well when no findings are acceptable.
+
+### Generate assertions
+
+```sh
+streamscope assertions broken.vcd --interface top.m_axis --out streamscope_checker.sv
+```
+
+Instantiate the generated checker in a testbench with its named pins wired to the stream, clk and active-low reset_n. It checks held VALID, enabled byte lanes and discovered control pins. It includes a stall-release cover property. It requires SVA support and uses disable iff for reset. It does not modify RTL or infer a bind hierarchy. Use one generated module per compilation or rename modules to avoid collisions.
+
+### APB3
+
+```sh
+streamscope apb peripheral.vcd --clock tb.pclk --reset-n tb.presetn --interface tb.uart --json bus.json --strict
+```
+
+Provide a scalar peripheral select and PSEL, PENABLE, PREADY, PADDR, PWRITE and PWDATA with a shared prefix. PRDATA and PSLVERR are optional. This separate text and JSON checker tracks setup, wait states, request stability, completed reads and writes. An error response increments slave_errors and is a legal bus response. Traces beginning mid-transaction can show an access without setup. The APB checker assumes an active-low reset and omits APB4 strobes and protection attributes.
+
+## Reproduce verification
+
+```sh
+bash tests/check_wave.sh
+bash tests/check_wave.sh --rtl
+python -m streamscope.benchmark --trials 2500000
+```
+
+The first command needs Python and Bash. The second adds Verilator, make and a C++20 compiler. It dumps the actual trace testbench and checks events at edges 819, 1376 and 1933. It also runs a generated SVA checker against one legal and one illegal lane change. GitHub Actions runs this suite on pushes and pull requests. The optional `python tests/browser_wave.py` test uses Playwright and Chromium. Set CHROMIUM to the browser executable if needed.
+
+The large benchmark generates two temporary files in sequence. Allow about 400 MB free. Each trial has two edges. Across five million clean edges there were no findings. Across five million injected edges there were 625,000 withdrawals, 1,250,000 control changes and 625,000 payload changes. These are aggregate counts on deterministic synthetic traces. The smaller regression also checks individual event edges. Neither measures performance on customer designs or hardware.

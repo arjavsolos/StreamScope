@@ -1,4 +1,19 @@
-# StreamScope 0.2.3 | AXI4-Stream monitor
+# StreamScope 0.3.0 | Waveform debugging and AXI4-Stream monitoring
+
+## Analyze a simulation locally
+
+Run the following from the repository root using Python 3.10 or newer. On Windows, use `py` in place of `python`. The analyzer has no external runtime dependencies.
+
+```sh
+python -m streamscope demo first.vcd
+python -m streamscope analyze first.vcd --auto-detect
+```
+
+Open `streamscope_report.html` in a browser. Click the payload event at tick 75 and the LAST event at tick 95. The first input edge is reset. Use `demo first-clean.vcd --clean` for a compliant example. Demo files must be new. Report paths are overwritten on reruns.
+
+See the [waveform guide](WAVEFORMS.md) for real VCD files, troubleshooting, APB, path analysis, CI checks and assertion generation.
+
+## Hardware probe
 
 A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Lite wrapper lets a processor read a frozen measurement while new traffic continues. Verified in simulation with Yosys resource estimates. No board timing results yet.
 
