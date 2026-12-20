@@ -156,7 +156,7 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             if len(polarity)>1:
                 raise ValueError("Specify reset polarity explicitly")
             active = polarity.pop()
-        discovered = v.ports() if mapping is None else v.mapped_ports(mapping)
+        discovered = v.ports(interfaces) if mapping is None else v.mapped_ports(mapping)
         ports = {p.name:p for p in discovered}
         if not ports or set(interfaces)-ports.keys():
             raise ValueError("No matching stream. Use list to inspect discovered interfaces.")

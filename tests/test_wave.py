@@ -191,3 +191,14 @@ $var wire 2 j out_tkeep [1:0] $end
         mapping["tx"]["tvalid"]="top.does_not_exist"
         with self.assertRaises(ValueError):
             analyze(self.path,mapping=mapping)
+
+    def test_unrelated_nonbyte_bus(self):
+        extra = """$var wire 1 a aux_tvalid $end
+$var wire 1 b aux_tready $end
+$var wire 13 f aux_tdata $end
+"""
+        self.path.write_text(HEADER.replace("$upscope",extra+"$upscope")+START+"#5 1!")
+        result = analyze(self.path,interfaces=["top.m_axis"])
+        self.assertEqual(result["streams"][0]["stats"]["stalled"],1)
+        with self.assertRaises(ValueError):
+            analyze(self.path,interfaces=["top.aux"])

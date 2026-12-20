@@ -51,7 +51,7 @@ class VCD:
                 raise ValueError(f"Unsupported VCD declaration {cmd}")
         raise ValueError("Missing $enddefinitions")
 
-    def ports(self):
+    def ports(self, selected=()):
         groups = {}
         for name, code in self.names.items():
             scope, _, signal = name.rpartition(".")
@@ -60,6 +60,8 @@ class VCD:
             if match:
                 prefix, role = match.groups()
                 label = ".".join(filter(None, (scope, prefix.rstrip("_")))) or "stream"
+                if selected and label not in selected:
+                    continue
                 pins = groups.setdefault(label, {})
                 if pins.setdefault(role.lower(), code) != code:
                     raise ValueError(f"Ambiguous signal for {label}")
