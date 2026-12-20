@@ -10,6 +10,10 @@ from .vcd import VCD
 def main(argv=None):
     cli = argparse.ArgumentParser(prog="streamscope")
     sub = cli.add_subparsers(dest="action", required=True)
+    example = sub.add_parser("demo", help="Write a small, reproducible VCD")
+    example.add_argument("file", type=Path)
+    example.add_argument("--clean", action="store_true")
+    example.add_argument("--trials", type=int, default=0, help="Use synthetic stall pairs")
     listing = sub.add_parser("list", help="Discover stream names")
     listing.add_argument("file", type=Path)
     run = sub.add_parser("analyze", help="Check sampled AXI4-Stream offers")
@@ -28,6 +32,13 @@ def main(argv=None):
     run.add_argument("--strict", action="store_true", help="Exit 1 for findings or no usable cycles")
     args = cli.parse_args(argv)
     try:
+        if args.action == "demo":
+            from .examples import demo, inject, write_vcd
+            if args.trials < 0 or args.file.suffix != ".vcd":
+                raise ValueError("Use .vcd and a nonnegative trial count")
+            rows = inject(args.trials,args.clean) if args.trials else demo(args.clean)
+            write_vcd(args.file, rows)
+            return 0
         if args.action == "list":
             opener = gzip.open if args.file.suffix == ".gz" else open
             with opener(args.file, "rt", encoding="utf-8") as source:

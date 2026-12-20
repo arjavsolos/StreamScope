@@ -90,3 +90,23 @@ class Analysis(unittest.TestCase):
         self.assertEqual(main(["analyze", str(gz), "--strict", "--json", str(out)]),1)
         self.assertEqual(json.loads(out.read_text())["edges"],2)
         self.assertEqual(main(["list", str(gz)]),0)
+
+    def test_demo_matches_recorded_hardware(self):
+        import csv
+        main(["demo",str(self.path)])
+        p = analyze(self.path)["streams"][0]
+        with open("results/demo.csv") as file:
+            last = list(csv.DictReader(file))[-1]
+        for key in ("cycles","beats","bytes","packets","longest","stalled"):
+            self.assertEqual(p["stats"][key], int(last["stalls" if key=="stalled" else key]))
+        self.assertEqual(p["events"][0]["edge"]-1,int(last["first_cycle"]))
+        self.assertEqual(p["counts"],{"payload":1,"control":1})
+
+    def test_injections(self):
+        from streamscope.examples import write_vcd, inject
+        for clean in (True,False):
+            write_vcd(self.path,inject(128,clean))
+            p = analyze(self.path,limit=128)["streams"][0]
+            self.assertEqual(p["counts"],{} if clean else {"withdrawn":32,"payload":32,"control":64})
+            self.assertEqual([e["edge"] for e in p["events"]],[] if clean else list(range(2,257,2)))
+            self.path.unlink()
