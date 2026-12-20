@@ -26,7 +26,7 @@ tr.focus{background:#ffedcf}footer{color:#48616e;padding:18px 0}
 <header><nav><strong>StreamScope / Analyze</strong><span id="clock"></span></nav></header>
 <main><div class="row"><h1>Stream diagnostics</h1><select id="port" aria-label="Interface"></select></div>
 <div id="cards"></div>
-<div id="overview"></div>
+<details><summary id="covered"></summary><div id="bins" class="row"></div></details><div id="overview"></div>
 <div id="split"><aside><div class="row"><b>Events</b><select id="filter" aria-label="Event type"></select></div>
 <p id="status"></p><div id="events"></div></aside>
 <article><small id="marker"></small><h2 id="detail"></h2><div id="plot"></div>
@@ -94,6 +94,9 @@ function refresh(){
   for(const [k,v] of Object.entries({"Transfers":s.beats,"Bytes":s.bytes,"Utilization":pct(s.beats),"Stalled":pct(s.stalled),"Longest stall":s.longest,"Packets":s.packets,"Unknown":s.unknown})){
     const c=node("div","");c.className="card";c.append(node("small",k),node("b",v));get("cards").append(c);
   }
+  const bins=Object.entries(p.coverage);
+  label("covered","Traffic coverage · "+bins.filter(([k,n])=>n>0).length+" of "+bins.length+" scenarios observed");
+  get("bins").replaceChildren(...bins.map(([k,n])=>node("span",k.replaceAll("_"," ")+" · "+n)));
   const type=get("filter").value;
   const events=p.events.filter(e=>!type||e.kind===type);
   const total=type?p.counts[type]||0:Object.values(p.counts).reduce((a,b)=>a+b,0);

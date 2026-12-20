@@ -51,6 +51,7 @@ def main(argv=None):
     run.add_argument("--html", type=Path, default=Path("streamscope_report.html"))
     run.add_argument("--no-html", action="store_true")
     run.add_argument("--json", type=Path)
+    run.add_argument("--require", action="append", default=[], help="Require a coverage bin on every selected interface")
     run.add_argument("--strict", action="store_true", help="Exit 1 for findings or no usable cycles")
     args = cli.parse_args(argv)
     try:
@@ -109,10 +110,16 @@ def main(argv=None):
         if args.json:
             args.json.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(report["edges"], "edges of", report["clock"], "· time unit", report["scale"])
-        failed = False
+        failed = missing = False
         for port in report["streams"]:
             s = port["stats"]
             print(port["name"], s["beats"], "beats,", s["stalled"], "stalls,", port["counts"])
+            for key in args.require:
+                if key not in port["coverage"]:
+                    raise ValueError(f"Unsupported coverage bin {key} on {port['name']}")
+                if not port["coverage"][key]:
+                    print("Missing coverage",port["name"],key)
+                    missing = True
             for e in port["events"][:5]:
                 print(f"  @{e['time']} {e['kind']} — {e['detail']}")
             failed |= bool(port["counts"] or not s["cycles"])
@@ -124,7 +131,7 @@ def main(argv=None):
                 failed = True
             if args.require_drained and link["pending"]:
                 return 1
-        return int(args.strict and failed)
+        return int(missing or (args.strict and failed))
     except (ValueError, OSError, EOFError) as exc:
         cli.error(str(exc))
 

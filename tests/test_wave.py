@@ -172,3 +172,13 @@ $var wire 2 j out_tkeep [1:0] $end
         self.assertIn("tkeep[1] |=> $stable(tdata[8 +: 8])",code)
         self.assertIn("tlast_hold",code)
         self.assertNotIn("byte_2:",code)
+
+    def test_coverage(self):
+        p = self.run_trace(["1e","","1b","0e","0a"])
+        self.assertEqual(p["coverage"],dict(idle=1,transfer=2,stall=2,stalled_last=2,
+            stall_release=1,multi_stall=1,last=1,partial=2,back_to_back=1))
+        self.run_trace(["1b","1b"])
+        with redirect_stdout(io.StringIO()):
+            args = ["analyze",str(self.path),"--no-html","--require"]
+            self.assertEqual(main(args+["transfer"]),0)
+            self.assertEqual(main(args+["stall"]),1)

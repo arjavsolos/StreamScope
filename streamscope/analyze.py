@@ -36,6 +36,11 @@ class Monitor:
         self.port, self.limit = port, limit
         self.stall_limit, self.packet_size = stall_limit, packet_size
         self.stats = dict.fromkeys("cycles beats bytes packets stalled longest idle unknown reset".split(), 0)
+        self.coverage = dict.fromkeys(("idle","transfer","back_to_back","stall","stall_release","multi_stall"),0)
+        if "tlast" in port.pins:
+            self.coverage.update(last=0, stalled_last=0)
+        if "tkeep" in port.pins:
+            self.coverage.update(partial=0)
         self.totals = Counter()
         self.events = []
         self.history = deque(maxlen=4)
@@ -89,6 +94,23 @@ class Monitor:
                 if lanes:
                     self.emit("payload", f"Enabled byte lanes {lanes} changed from "
                               f"{old['tdata']:#x} to {f['tdata']:#x}.", row)
+        cov = self.coverage
+        if valid and ready:
+            cov["transfer"] += 1
+            cov["stall_release"] += int(bool(self.held))
+            if self.history and self.history[-1]["tvalid"] and self.history[-1]["tready"]:
+                cov["back_to_back"] += 1
+            if "partial" in cov:
+                cov["partial"] += int(f["tkeep"].bit_count() < self.port.width//8)
+            if "last" in cov:
+                cov["last"] += f["tlast"]
+        elif valid:
+            cov["stall"] += 1
+            cov["multi_stall"] += int(self.run==1)
+            if "stalled_last" in cov:
+                cov["stalled_last"] += f["tlast"]
+        else:
+            cov["idle"] += 1
         self.held = f if valid and not ready else None
         if self.held:
             stats["stalled"] += 1
@@ -114,7 +136,7 @@ class Monitor:
 
     def report(self):
         return dict(name=self.port.name, width=self.port.width, stats=self.stats,
-                    counts=dict(self.totals), events=self.events, pending=bool(self.held))
+                    counts=dict(self.totals), coverage=self.coverage, events=self.events, pending=bool(self.held))
 
 
 def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
