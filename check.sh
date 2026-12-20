@@ -23,3 +23,10 @@ bash proof.sh
 build/selftest/Vtb_selftest
 yowasp-yosys -p 'read_verilog -sv rtl/axis_monitor.sv examples/stream_selftest.sv; synth -top stream_selftest; check -assert; log SELFTEST_COMPLETE' >build/selftest-synthesis.log
 grep -qx SELFTEST_COMPLETE build/selftest-synthesis.log
+run_trace_test() {
+    local top=$1
+    shift
+    "$v" --binary --timing -j 2 --top-module "$top" --Mdir "build/$top" "$@" "tests/$top.sv" >"build/$top.log"
+    "build/$top/V$top"
+}
+run_trace_test tb_traffic trace/stream_traffic.sv
