@@ -1,0 +1,99 @@
+"""Compare ordered, transparent AXI stream stages in one capture."""
+import json
+import sqlite3
+from contextlib import closing
+from itertools import islice, zip_longest
+
+FIELDS = ("data", "keep", "strb", "last", "tid", "dest", "user")
+
+
+def rows(db, name):
+    cursor = db.execute("SELECT beat,packet,edge,tick,data,keep,strb,last,tid,dest,user "
+                        "FROM beats WHERE stream=? ORDER BY beat", (name,))
+    for row in cursor:
+        yield row
+
+
+def evidence(row):
+    if row is None:
+        return None
+    return dict(beat=row[0], packet=row[1], edge=row[2], tick=int(row[3]),
+                **dict(zip(FIELDS, row[4:])))
+
+
+def diagnose(a, b, left, right, previous):
+    if a is None:
+        return "possible duplicate" if previous == b[4:] else "extra output"
+    if b is None:
+        return "unmatched input at capture end"
+    if a[4:] == b[4:]:
+        return "output precedes input"
+    # Require up to three consecutive matches after a one-beat shift.
+    x = [a[4:]] + [r[4:] for r in islice(left, 3)]
+    y = [b[4:]] + [r[4:] for r in islice(right, 3)]
+    def aligns(u, v):
+        n = min(len(u)-1, len(v))
+        return n > 0 and u[1:n+1] == v[:n]
+    missing, extra = aligns(x, y), aligns(y, x)
+    if missing and extra:
+        return "ambiguous shift"
+    if missing:
+        return "possible dropped beat"
+    if extra:
+        return "possible duplicate" if previous == y[0] else "possible inserted beat"
+    return "changed beat or alignment loss"
+
+
+def compare(db, source, sink, budget):
+    left, right = rows(db, source), rows(db, sink)
+    result = dict(source=source, sink=sink, matched=0, max_latency=None, issue=None)
+    previous = None
+    for a, b in zip_longest(left, right):
+        if a is None or b is None or a[4:] != b[4:] or b[2] < a[2]:
+            reason = diagnose(a, b, left, right, previous)
+        else:
+            delay = b[2] - a[2]
+            result["max_latency"] = max(result["max_latency"] or 0, delay)
+            if budget is None or delay <= budget:
+                previous = a[4:]
+                result["matched"] += 1
+                continue
+            reason = "latency exceeded"
+        result["issue"] = dict(reason=reason, expected=evidence(a), actual=evidence(b))
+        if a and b:
+            result["issue"]["changed"] = [k for k, u, v in zip(FIELDS, a[4:], b[4:]) if u != v]
+        break
+    return result
+
+
+def run(args):
+    names = args.stages
+    if len(names) < 2 or len(set(names)) != len(names):
+        raise ValueError("Supply at least two distinct stages without repeats")
+    if args.max_latency is not None and args.max_latency < 0:
+        raise ValueError("Latency must be nonnegative")
+    with closing(sqlite3.connect(args.database.resolve().as_uri()+"?mode=ro", uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("BEGIN")
+        for name in names:
+            if not db.execute("SELECT 1 FROM beats WHERE stream=? LIMIT 1", (name,)).fetchone():
+                raise ValueError(f"No accepted transfers for {name}")
+        links = [compare(db, a, b, args.max_latency) for a, b in zip(names, names[1:])]
+    first = next((link for link in links if link["issue"]), None)
+    if args.json:
+        print(json.dumps(dict(links=links, passed=first is None)))
+    else:
+        for link in links:
+            print(link["source"], "->", link["sink"], link["matched"], "matched, peak latency",
+                  link["max_latency"], "cycles")
+            if link["issue"]:
+                issue = link["issue"]
+                print("  First failing link" if link is first else "  Also failed", issue["reason"])
+                for side in ("expected", "actual"):
+                    row = issue[side]
+                    if row:
+                        fields = issue.get("changed") or ["data"]
+                        print("   ", side, "beat", row["beat"], "packet", row["packet"],
+                              "edge", row["edge"], "tick", row["tick"],
+                              *(f"{key}={row[key]}" for key in fields))
+    return int(first is not None)

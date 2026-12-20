@@ -12,6 +12,11 @@ def main(argv=None):
     cli = argparse.ArgumentParser(prog="streamscope")
     sub = cli.add_subparsers(dest="action", required=True)
     transactions.parser(sub)
+    pipe = sub.add_parser("pipeline", help="Find first divergence on each ordered link")
+    pipe.add_argument("database", type=Path)
+    pipe.add_argument("stages", nargs="+")
+    pipe.add_argument("--max-latency", type=int)
+    pipe.add_argument("--json", action="store_true")
     example = sub.add_parser("demo", help="Write a small, reproducible VCD")
     example.add_argument("file", type=Path)
     example.add_argument("--clean", action="store_true")
@@ -61,6 +66,9 @@ def main(argv=None):
     run.add_argument("--strict", action="store_true", help="Exit 1 for findings or no usable cycles")
     args = cli.parse_args(argv)
     try:
+        if args.action == "pipeline":
+            from .pipeline import run
+            return run(args)
         if args.action == "transactions":
             transactions.search(args)
             return 0

@@ -1,0 +1,50 @@
+import io
+import json
+import sqlite3
+import tempfile
+import unittest
+from contextlib import closing, redirect_stdout, redirect_stderr
+from pathlib import Path
+
+from streamscope.__main__ import main
+from streamscope.transactions import SCHEMA
+
+
+class Pipeline(unittest.TestCase):
+    def check_path(self, output, *options, extra=0):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/"test.db"
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript(SCHEMA)
+                for delay, (name, data) in enumerate(zip("abc", ("1234", "1234", output))):
+                    if name == "c":
+                        delay += extra
+                    for i, value in enumerate(data, 1):
+                        db.execute("INSERT INTO beats(stream,beat,data,edge,tick) VALUES(?,?,?,?,?)",
+                                   (name, i, value, i+delay, str(i+delay)))
+                db.commit()
+            with redirect_stdout(io.StringIO()) as out:
+                code = main(["pipeline", str(path), "a", "b", "c", "--json", *options])
+            result = json.loads(out.getvalue())
+            self.assertEqual(code, int(not result["passed"]))
+            self.assertEqual(result["links"][0]["matched"], 4)
+            return result["links"][1]["issue"]
+
+    def test_alignment(self):
+        self.assertIsNone(self.check_path("1234", "--max-latency", "1"))
+        for data, reason in [("134", "possible dropped beat"), ("12234", "possible duplicate"),
+                             ("123", "unmatched input at capture end"), ("12344", "possible duplicate"),
+                             ("12345", "extra output"), ("15234", "possible inserted beat")]:
+            with self.subTest(data=data):
+                self.assertEqual(self.check_path(data)["reason"], reason)
+        issue = self.check_path("1294")
+        self.assertEqual(issue["changed"], ["data"])
+        self.assertEqual(issue["actual"]["beat"], 3)
+
+    def test_empty(self):
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.check_path("")
+
+    def test_latency(self):
+        issue = self.check_path("1234", "--max-latency", "1", extra=1)
+        self.assertEqual(issue["reason"], "latency exceeded")

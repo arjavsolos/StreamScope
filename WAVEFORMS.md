@@ -155,3 +155,26 @@ minimum wait or time range. Browser filters only see exported rows. The CLI
 defaults to 100 rows. Use `--limit 0` for all matches up to 50,000 per HTML
 file. For larger runs, narrow the selection or export CSV. Anyone with the
 HTML can read all included payloads, even when filters hide them.
+
+### Find the first failing pipeline link
+
+After analyzing a capture with `--db run.db`, supply interface names in
+physical order. For the upstream bench, use
+
+```sh
+python -m streamscope pipeline run.db bench.in bench.mid bench.out
+python -m streamscope pipeline run.db bench.in bench.mid bench.out --max-latency 40 --json
+```
+
+Each adjacent pair compares accepted beats in order, including raw data,
+masks, LAST and sidebands. Peak latency is measured between handshakes in
+clock cycles through the first failure per link. The optional budget applies
+to each link separately. Exit 0 means all matched, 1 means divergence or
+latency failure, and 2 indicates invalid input (including an empty stage).
+
+Use same-clock transparent stages with identical fields and a drained
+capture without mid-run resets or unknowns. The database omits unknown
+samples and reset events. A truncated capture can leave pending inputs.
+A one-beat shift matching up to three following beats suggests insertion
+or loss. Repeated values and multiple errors make these hints ambiguous.
+Use the existing byte or transform checks for width or payload changes.
