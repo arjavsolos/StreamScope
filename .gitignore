@@ -14,3 +14,4 @@ PILOT.md
 dist/
 streamscope_report.html
 *.streamscope.db*
+streamscope-demo-*/

@@ -12,6 +12,8 @@ def main(argv=None):
     cli = argparse.ArgumentParser(prog="streamscope")
     sub = cli.add_subparsers(dest="action", required=True)
     transactions.parser(sub)
+    start = sub.add_parser("quickstart", help="Run two example captures and verify the installation")
+    start.add_argument("--open", action="store_true", help="Open the local walkthrough in a browser")
     pipe = sub.add_parser("pipeline", help="Find first divergence on each ordered link")
     pipe.add_argument("database", type=Path)
     pipe.add_argument("stages", nargs="+")
@@ -69,6 +71,9 @@ def main(argv=None):
     run.add_argument("--strict", action="store_true", help="Exit 1 for findings or no usable cycles")
     args = cli.parse_args(argv)
     try:
+        if args.action == "quickstart":
+            from .quickstart import run
+            return run(args.open)
         if args.action == "pipeline":
             from .pipeline import run
             return run(args)

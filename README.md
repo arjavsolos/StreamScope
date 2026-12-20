@@ -1,15 +1,36 @@
 # StreamScope 0.3.0 | Waveform debugging and AXI4-Stream monitoring
 
-## Analyze a simulation locally
+## Diagnose your first stalled transfer
 
-Run the following from the repository root using Python 3.10 or newer. On Windows, use `py` in place of `python`. VCD analysis needs only Python. For FST support run `python -m pip install '.[fst]'`.
+From this repository's root with Python 3.10 or newer, run
 
 ```sh
-python -m streamscope demo first.vcd
-python -m streamscope analyze first.vcd --auto-detect
+python -m streamscope quickstart --open
 ```
 
-Open `streamscope_report.html` in a browser. Click the payload event at tick 75 and the LAST event at tick 95. The first input edge is reset. Use `demo first-clean.vcd --clean` for a compliant example. Demo files must be new. Report paths are overwritten on reruns.
+On Windows substitute `py` for `python`. No hardware, simulator, account or
+additional Python packages are needed. Omit `--open` for a terminal-only
+self-check. Each run creates a fresh `streamscope-demo-*` directory with a
+walkthrough, two example VCDs and two local reports. Both captures transfer
+five words. Find the two faults in the first and compare the clean run.
+
+## Install for use outside the repository
+
+Run these commands from the repository root in your preferred Python
+environment. For optional FST support replace `.` with `".[fst]"`.
+
+```sh
+python -m pip install .
+streamscope quickstart
+```
+
+In your simulation directory, substitute your waveform filename below.
+Choose a new report path because analyze overwrites existing HTML reports.
+
+```sh
+streamscope list design.vcd
+streamscope analyze design.vcd --html design.html
+```
 
 See the [waveform guide](WAVEFORMS.md) for VCD and optional FST files, troubleshooting, APB, path analysis, CI checks and assertion generation.
 
