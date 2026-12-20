@@ -21,7 +21,7 @@ article span{color:#49636c;font-size:14px}article strong{display:block;font-size
 small{display:block;color:#47606b}em{font-style:normal;color:#006b61}label{font-size:14px}footer{margin-top:14px;font-size:14px}
 @media(max-width:680px){#metrics{grid-template-columns:repeat(2,1fr)}section,article{padding:14px}}
 </style>
-<header><nav><strong>StreamScope</strong><span id="mode">CONNECTING</span></nav></header>
+<header><nav><strong>StreamScope</strong><a id="trace" style="color:white" href="trace.html">Fault trace</a><span id="mode">CONNECTING</span></nav></header>
 <main><div class="bar"><h1>Stream health</h1><button id="pause" hidden>Pause updates</button>
 <label id="open" hidden>Open snapshot file <input type="file" id="file" accept=".jsonl,.ndjson"></label></div>
 <p id="status" role="status">Loading snapshots…</p>
@@ -36,7 +36,7 @@ small{display:block;color:#47606b}em{font-style:normal;color:#006b61}label{font-
 </div></main>
 <script>
 const el=id=>document.getElementById(id);
-const recording=null;
+const recording=null; if(recording)document.getElementById("trace").hidden=true;
 const offline=!!recording||location.protocol==='file:';
 let rows=[],selected=0,paused=false,demo=false,stamp='',lastUpdate=0,busy=false;
 const number=x=>x.toLocaleString('en-US');

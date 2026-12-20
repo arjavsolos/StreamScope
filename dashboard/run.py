@@ -48,6 +48,9 @@ class Viewer(BaseHTTPRequestHandler):
         if self.path == "/":
             body = (HERE / "index.html").read_bytes()
             mime = "text/html"
+        elif self.path == "/trace.html":
+            body = (HERE / "trace.html").read_bytes()
+            mime = "text/html"
         elif self.path == "/samples":
             mime = "application/json"
             try:

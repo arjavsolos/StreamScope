@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StreamScope | Fault trace</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f3;color:#173541;font:16px/1.5 system-ui}
+main,nav{width:min(1120px,94%);margin:auto}header{background:#102d39;color:white}
+nav,section,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav{padding:16px 0}strong{font-size:21px;margin-right:auto}
+button,label{font:inherit;font-weight:600;background:white;color:#12343e;border:1px solid #b9cbce;border-radius:7px;padding:7px 14px;cursor:pointer}
+label{background:#a9efda;border:0}button:hover,label:hover{background:#dcf9f2}
+small{letter-spacing:.09em;font-weight:700;text-transform:uppercase;color:#37716f}
+h1{font-size:clamp(23px,4vw,34px);margin:6px 0;letter-spacing:-.035em}
+main{padding:28px 0}p{margin:4px 0 18px}article{background:white;border:1px solid #d6e2e3;border-radius:14px;overflow:hidden}
+section{padding:14px}section b{margin-right:auto}
+#plot{overflow:auto;background:#102d39;color:#e4f3f1}
+svg{display:block;width:100%;min-width:920px;font:14px monospace;cursor:crosshair}
+input[type=range]{flex:1;min-width:80px;accent-color:#097b70}
+output{font:15px monospace}.row{padding:15px;background:#f9fbfb;border-top:1px solid #dde7e9}
+#detail{font:16px/1.7 monospace;white-space:pre-wrap}
+#error{color:#982f24}footer{padding-top:15px;font-size:14px;color:#496371}
+label:focus-within{outline:3px solid orange}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+</style>
+<header><nav><strong>StreamScope / Trace</strong><button id="example">Load simulation</button>
+<label>Open trace JSON<input id="upload" type="file" accept=".json"></label></nav></header>
+<main>
+<div id="error" role="alert"></div>
+<small id="meta"></small>
+<h1 id="title"></h1>
+<p id="explain"></p>
+<article>
+<section><b>AXI4-Stream · 32 bit</b><button id="back" aria-label="Previous sample">←</button>
+<button id="jump">Jump to trigger</button><button id="next" aria-label="Next sample">→</button></section>
+<div id="plot"><svg id="wave" viewBox="0 0 1100 316" role="img" aria-label="Nine clock waveform"></svg></div>
+<div class="row"><output id="pos"></output><input id="slider" type="range" min="0" aria-label="Sample index"></div>
+<div class="row" id="detail"></div>
+</article>
+<footer>Orange marks the trigger. The outline follows your selection. Use the arrow buttons or slider to inspect adjacent clocks. Files stay in this browser. Data on invalid clocks can be undefined.</footer>
+</main>
+<script>
+const demo={"simulated":true,"cycle":260,"cause":4,"post":32,"samples":[[25,111],[26,111],[27,111],[28,111],[29,111],[30,79],[30,79],[30,111],[31,127],[32,111],[33,111],[34,111],[35,111],[36,79],[36,79],[36,111],[37,111],[38,111],[39,111],[40,111],[41,111],[42,79],[42,79],[42,111],[43,111],[44,111],[45,111],[46,111],[47,127],[48,79],[48,79],[48,111],[49,111],[50,111],[51,111],[52,111],[53,111],[54,79],[54,79],[54,111],[55,111],[56,111],[57,111],[58,111],[59,111],[60,79],[60,79],[60,111],[61,111],[62,111],[63,127],[64,111],[65,111],[66,79],[66,79],[66,111],[67,111],[68,111],[69,111],[70,111],[71,111],[72,79],[72,79],[72,111],[73,111],[74,111],[75,111],[76,111],[77,111],[78,79],[78,79],[78,111],[79,127],[80,111],[81,111],[82,111],[83,111],[84,79],[84,79],[84,111],[85,111],[86,111],[87,111],[88,111],[89,111],[90,79],[90,79],[90,111],[91,111],[92,111],[93,111],[94,111],[95,127],[96,79],[96,79],[96,111],[97,111],[98,111],[99,111],[100,111],[101,111],[102,79],[102,79],[102,111],[103,111],[104,111],[105,111],[106,111],[107,111],[108,79],[108,79],[108,111],[109,111],[110,111],[111,127],[112,111],[113,111],[114,79],[114,79],[114,111],[115,111],[116,111],[117,111],[118,111],[119,111],[120,79],[120,79],[120,111],[121,111],[122,111],[123,111],[124,111],[125,111],[126,79],[126,79],[126,111],[127,127],[128,111],[129,111],[130,111],[131,111],[132,79],[132,79],[132,111],[133,111],[134,111],[135,111],[136,111],[137,111],[138,79],[138,79],[138,111],[139,111],[140,111],[141,111],[142,111],[143,127],[144,79],[144,79],[144,111],[145,111],[146,111],[147,111],[148,111],[149,111],[150,79],[150,79],[150,111],[151,111],[152,111],[153,111],[154,111],[155,111],[156,79],[156,79],[156,111],[157,111],[158,111],[159,127],[160,111],[161,111],[162,79],[162,79],[162,111],[163,111],[164,111],[165,111],[166,111],[167,111],[168,79],[168,79],[168,111],[169,111],[170,111],[171,111],[172,111],[173,111],[174,79],[174,79],[174,111],[175,127],[176,111],[177,111],[178,111],[179,111],[180,79],[180,79],[180,111],[181,111],[182,111],[183,111],[184,111],[185,111],[186,79],[186,79],[186,111],[187,111],[188,111],[189,111],[190,111],[191,127],[192,79],[192,79],[193,111],[193,111],[194,111],[195,111],[196,111],[197,111],[198,79],[198,79],[198,111],[199,111],[200,111],[201,111],[202,111],[203,111],[204,79],[204,79],[204,111],[205,111],[206,111],[207,127],[208,111],[209,111],[210,79],[210,79],[210,111],[211,111],[212,111],[213,111],[214,111],[215,111],[216,79],[216,79],[216,111]]};
+const el=id=>document.getElementById(id);
+const names={0:"Manual capture",1:"VALID withdrawn",2:"LAST or KEEP changed",4:"Payload changed",6:"Payload and control changed"};
+const hex=x=>"0x"+x.toString(16).toUpperCase().padStart(8,"0");
+const num=(v,max)=>Number.isInteger(v)&&v>=0&&v<=max;
+let trace,at;
+function loadTrace(t){
+  const s=t?.samples;
+  if(!Array.isArray(s)||!s.length||s.length>256||!num(t.post,s.length-1)||
+     !num(t.cycle,4294967295)||t.cycle<s.length-t.post||!num(t.cause,6)||
+     !(t.cause in names)||typeof t.simulated!=="boolean"||
+     s.some(a=>!Array.isArray(a)||a.length!==2||!num(a[0],4294967295)||!num(a[1],127)))
+    throw Error("Invalid trace");
+  el("error").textContent="";
+  trace=t; at=s.length-t.post-1;
+  el("meta").textContent=(t.simulated?"Simulation":t.demo?"Hardware demo":"Imported trace")+" / "+s.length+" samples / "+at+" before · "+t.post+" after";
+  el("title").textContent=names[t.cause]+" at "+(t.cycle===4294967295?"saturated count":"clock "+t.cycle);
+  let why=t.cause?"The sender had to hold its offer while READY was low. ":"The controller requested this capture.";
+  if(t.cause&&at){
+    const [d,f]=s[at-1], [v,g]=s[at];
+    if(t.cause===1) why+="VALID dropped before acceptance.";
+    if(t.cause&4){
+      const lanes=[0,1,2,3].filter(i=>(f>>i&1)&&((d^v)>>>(8*i)&255));
+      why+=hex(d)+" → "+hex(v)+" on enabled byte lane(s) "+lanes.join(", ")+". ";
+    }
+    if(t.cause&2) why+="Changed signals: "+[...((f^g)&16?["LAST"]:[]),...((f^g)&15?["KEEP"]:[])].join(", ")+".";
+  }
+  el("explain").textContent=why;
+  el("slider").max=s.length-1;
+  show(at);
+}
+function show(i){
+  const s=trace.samples;
+  i=Math.max(0,Math.min(i,s.length-1));
+  const begin=Math.max(0,Math.min(i-4,s.length-9));
+  const clock=j=>trace.cycle===4294967295?"Δ"+(j-at):String(trace.cycle+j-at);
+  const state=f=>f&64?(f&32?"TRANSFER":"STALL"):"IDLE";
+  const text=(x,y,v,color="#d6e6eb")=>'<text text-anchor="middle" x="'+x+'" y="'+y+'" fill="'+color+'">'+v+'</text>';
+  let svg=["Clock","VALID","READY","LAST","KEEP","DATA","State"].map((v,k)=>text(57,32+43*k,v)).join("");
+  for(let j=begin;j<Math.min(begin+9,s.length);j++){
+    const x=110+(j-begin)*110,[data,f]=s[j];
+    svg+='<g data-index="'+j+'"><rect x="'+x+'" y="4" width="110" height="306" rx="4" fill="'+(j===at?"#623b2c":"#153543")+'" stroke="'+(j===i?"#ffca80":"#254452")+'"/>';
+    svg+=text(x+55,32,clock(j),j===at?"#ffd39c":"#d6e6eb");
+    for(let k=0;k<3;k++){
+      const bit=6-k, y=85+43*k, height=g=>y-22*(g>>bit&1);
+      svg+='<path d="M'+x+' '+height(j?s[j-1][1]:f)+' V'+height(f)+' h110" stroke="#71dfc3" fill="none" stroke-width="2"/>';
+    }
+    svg+=text(x+55,204,(f&15).toString(2).padStart(4,"0"))+text(x+55,247,hex(data))+text(x+55,290,state(f),f&64&&!(f&32)?"#ffc079":"#b7e4e0")+'</g>';
+  }
+  el("wave").innerHTML=svg;
+  el("slider").value=i;
+  el("pos").textContent="Sample "+(i+1)+" / "+s.length;
+  const [data,f]=s[i];
+  el("detail").textContent="Clock "+clock(i)+" · "+state(f)+" · VALID "+(f>>6)+" · READY "+(f>>5&1)+" · LAST "+(f>>4&1)+" · KEEP "+(f&15).toString(2).padStart(4,"0")+" · DATA "+hex(data);
+  const plot=el("plot");
+  plot.scrollLeft=(165+110*(i-begin))*plot.scrollWidth/1100-plot.clientWidth/2;
+}
+el("wave").onclick=e=>{const g=e.target.closest("g");if(g)show(+g.dataset.index)};
+el("slider").oninput=e=>show(+e.target.value);
+el("back").onclick=()=>show(+el("slider").value-1);
+el("next").onclick=()=>show(+el("slider").value+1);
+el("jump").onclick=()=>show(at);
+el("example").onclick=()=>loadTrace(demo);
+el("upload").onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{if(file.size>65536)throw Error();loadTrace(JSON.parse(await file.text()))}
+  catch{el("error").textContent="Could not load this trace. Showing the previous capture."}
+  e.target.value="";
+};
+loadTrace(demo);
+</script>
+</html>
