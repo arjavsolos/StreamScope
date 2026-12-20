@@ -1,0 +1,5 @@
+{
+  "source": {"tvalid":"chain.offer", "tready":"chain.accept", "tdata":"chain.sent"},
+  "middle": {"tvalid":"chain.available", "tready":"chain.ready", "tdata":"chain.middle"},
+  "sink": {"tvalid":"chain.valid", "tready":"chain.take", "tdata":"chain.result"}
+}

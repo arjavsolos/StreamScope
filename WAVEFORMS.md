@@ -183,3 +183,17 @@ Add `--strict` to `pipeline` to fail on any recorded finding for a named
 stage, including configured stall and packet checks. JSON separates these
 counts in `findings` from link mismatches. Reanalyze older captures into a
 fresh database for strict mode. Ordinary comparison still accepts older files.
+
+### Try a generic ready/valid pipeline
+
+Run `bash benchmarks/zipcpu/run.sh` with Verilator, Python, curl and
+sha256sum. It verifies a pinned [ZipCPU skid buffer](https://github.com/ZipCPU/wb2axip/blob/2e8d3bc2d26ddc33d1881022a2a2b9d3f0c16b9b/rtl/skidbuffer.v)
+and chains two instances under periodic backpressure. Copy
+[the pin map](benchmarks/zipcpu/pins.json) for a design with custom names.
+This assumes the source holds valid and data until accepted.
+
+The bench independently checks 512 ordered words. Open `build/zip/report.html`
+for stalls and inspect `links.json` and `budget.json` in the same directory.
+The two links peak at five and six cycles. The five-cycle limit deliberately
+fails the second link to test localization. This is a workload-specific
+latency example, not a defect in the upstream design.
