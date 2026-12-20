@@ -1,6 +1,8 @@
 import argparse
 import json
 import sys
+import sqlite3
+from . import transactions
 from pathlib import Path
 from .analyze import analyze
 from .waveform import waveform
@@ -9,6 +11,7 @@ from .waveform import waveform
 def main(argv=None):
     cli = argparse.ArgumentParser(prog="streamscope")
     sub = cli.add_subparsers(dest="action", required=True)
+    transactions.parser(sub)
     example = sub.add_parser("demo", help="Write a small, reproducible VCD")
     example.add_argument("file", type=Path)
     example.add_argument("--clean", action="store_true")
@@ -36,6 +39,7 @@ def main(argv=None):
     run.add_argument("file", type=Path)
     run.add_argument("--auto-detect", action="store_true", help="Default behavior")
     run.add_argument("--clock")
+    run.add_argument("--db",type=Path)
     run.add_argument("--map", type=Path, help="JSON interface pin mappings instead of discovery")
     run.add_argument("--track", nargs=2, action="append", default=[], metavar=("SOURCE","SINK"))
     run.add_argument("--transform", nargs=3, action="append", default=[],
@@ -57,6 +61,9 @@ def main(argv=None):
     run.add_argument("--strict", action="store_true", help="Exit 1 for findings or no usable cycles")
     args = cli.parse_args(argv)
     try:
+        if args.action == "transactions":
+            transactions.search(args)
+            return 0
         if args.action == "compare":
             from .regression import compare
             issues = compare(args.baseline,args.current,args.allow_drop,args.allow_stall_growth)
@@ -101,16 +108,17 @@ def main(argv=None):
             mapping = json.loads(args.map.read_text(encoding="utf-8"))
             if not isinstance(mapping,dict):
                 raise ValueError("Mapping must be an object")
-        report = analyze(args.file, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
-                         reset_high=args.reset_high, no_reset=args.no_reset,
-                         interfaces=args.interface, limit=args.limit, track=args.track, transforms=args.transform, depth=args.depth,
-                         stall_limit=args.stall_limit, packet_size=args.packet_size)
-        paths = [args.file] + ([args.json] if args.json else []) + ([] if args.no_html else [args.html])
+        paths = [args.file] + ([args.db] if args.db else []) + ([args.json] if args.json else []) + ([] if args.no_html else [args.html])
         if args.map:
             paths.append(args.map)
         if (len(set(p.resolve() for p in paths)) != len(paths) or
                 any(a.exists() and b.exists() and a.samefile(b) for i,a in enumerate(paths) for b in paths[i+1:])):
             raise ValueError("Use distinct input and output paths")
+        with transactions.record(args.db) as writer:
+            report = analyze(args.file, writer=writer, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
+                         reset_high=args.reset_high, no_reset=args.no_reset,
+                         interfaces=args.interface, limit=args.limit, track=args.track, transforms=args.transform, depth=args.depth,
+                         stall_limit=args.stall_limit, packet_size=args.packet_size)
         if not args.no_html:
             from .report import render
             args.html.write_text(render(report), encoding="utf-8")
@@ -144,7 +152,7 @@ def main(argv=None):
             if args.require_drained and (link["pending"] or link.get("incomplete_input")):
                 return 1
         return int(missing or (args.strict and failed))
-    except (ValueError, OSError, EOFError) as exc:
+    except (ValueError, OSError, EOFError, sqlite3.Error, OverflowError) as exc:
         cli.error(str(exc))
 
 

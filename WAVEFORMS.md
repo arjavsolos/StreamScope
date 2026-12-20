@@ -129,3 +129,17 @@ Repeat `--transform SOURCE SINK RULE` for separate paths. Each rule consumes pac
 | strip=14 | Remove exactly 14 leading bytes, failing on shorter packets |
 
 The first mismatch includes its output edge, one-based packet and zero-based output byte offset. A region identifies where the observed output diverged from the model. It cannot prove which RTL statement caused it. An empty result packet still requires TLAST. Prefix bytes are timed from the first accepted input beat and generated trailer bytes from the last. The default queue holds 4096 outstanding byte and boundary tokens. Increase --depth for larger backlogs. Reset clears outstanding comparisons. Use --strict with --require-drained to fail on mismatches and unfinished captures.
+
+## Search accepted transactions
+
+Add `--db run.streamscope.db` to an AXI stream analysis to create a new local SQLite file. Use a new filename for each capture. Each accepted, fully known beat is written once, independent of the event window limit. VCD and FST share this index.
+
+```sh
+python -m streamscope demo example.vcd
+python -m streamscope analyze example.vcd --db example.streamscope.db
+python -m streamscope transactions example.streamscope.db --packet 2 --data 0x29
+python -m streamscope transactions example.streamscope.db --start 55 --end 95 --min-wait 1
+python -m streamscope transactions example.streamscope.db --interface top.m_axis --limit 0 --csv selected.csv
+```
+
+Tick bounds are inclusive in the waveform's native units. Filtering after analysis preserves the preceding stall history. The default page shows 100 rows. Use --offset and --limit for paging, --last for packet ends and --beat for a one-based transfer number. Data is the exact normalized word with disabled bytes zeroed. Wait counts consecutive stalled edges immediately before acceptance. Beat and packet numbers are per interface. Packet numbers describe observed TLAST segments in wire order without deinterleaving. An interrupted packet gets a new number after reset or unknown samples. With no TLAST signal the packet field is blank. The capture table records the clock, time unit and sampled edge count. Databases and exports may contain private payloads.

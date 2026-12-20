@@ -1,0 +1,120 @@
+"""Indexed, local storage for accepted AXI stream transfers."""
+import csv
+import sqlite3
+import sys
+from pathlib import Path
+from contextlib import contextmanager, closing, nullcontext
+
+SCHEMA = """
+CREATE TABLE capture(scale TEXT, clock TEXT, edges INTEGER);
+CREATE TABLE beats(
+    stream TEXT, beat INTEGER, packet INTEGER, edge INTEGER, tick TEXT,
+    wait INTEGER, data TEXT, keep TEXT, strb TEXT, last INTEGER,
+    tid TEXT, dest TEXT, user TEXT, PRIMARY KEY(stream,beat)
+) WITHOUT ROWID;
+"""
+INDEXES = """
+CREATE INDEX by_time ON beats(tick,stream);
+CREATE INDEX by_packet ON beats(stream,packet,beat);
+CREATE INDEX by_data ON beats(data,tick);
+"""
+
+
+def timestamp(n):
+    if not 0 <= n < 2**64:
+        raise ValueError("Database requires unsigned 64-bit timestamps")
+    return f"{n:020d}"
+
+
+class Writer:
+    def __init__(self, db):
+        self.db = db
+        self.packets = {}
+        self.open = set()
+
+    def sample(self, monitor, edge, tick, wait, fields):
+        name = monitor.port.name
+        if fields is None:
+            if name in self.open:
+                self.packets[name] += 1
+                self.open.remove(name)
+            return
+        if not fields:
+            return
+        packet = None
+        if "tlast" in monitor.port.pins:
+            packet = self.packets.setdefault(name,1)
+            if fields["tlast"]:
+                self.packets[name] += 1
+                self.open.discard(name)
+            else:
+                self.open.add(name)
+        extras = [hex(fields[k]) if k in fields else None for k in ("tid","tdest","tuser")]
+        self.db.execute("INSERT INTO beats VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (name,monitor.stats["beats"],packet,edge,timestamp(tick),wait,
+                         hex(fields["tdata"]),hex(fields["tkeep"]),hex(fields["tstrb"]),
+                         fields["tlast"],*extras))
+
+
+@contextmanager
+def record(path):
+    if path is None:
+        yield None
+        return
+    with path.open("xb"):
+        pass
+    try:
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(SCHEMA)
+            yield Writer(db)
+            db.executescript(INDEXES)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+
+
+def parser(sub):
+    p = sub.add_parser("transactions", help="Search captured transfers")
+    p.add_argument("database", type=Path)
+    p.add_argument("--interface")
+    p.add_argument("--packet",type=int)
+    p.add_argument("--beat",type=int)
+    p.add_argument("--data",type=lambda s:int(s,0))
+    p.add_argument("--last",action="store_true")
+    p.add_argument("--min-wait",type=int,default=0)
+    p.add_argument("--start",type=int,default=0)
+    p.add_argument("--end",type=int,default=2**64-1)
+    p.add_argument("--limit",type=int,default=100,help="Maximum rows, 0 for all")
+    p.add_argument("--offset",type=int,default=0)
+    p.add_argument("--csv",type=Path)
+
+
+def search(args):
+    if args.start>args.end or min(args.limit,args.offset,args.min_wait)<0:
+        raise ValueError("Invalid time range, wait or page")
+    conditions = ["tick BETWEEN ? AND ?", "wait>=?"]
+    values = [timestamp(args.start), timestamp(args.end), args.min_wait]
+    for column,item in (("stream",args.interface),("packet",args.packet),("beat",args.beat),
+                        ("data",None if args.data is None else hex(args.data)),
+                        ("last",1 if args.last else None)):
+        if item is not None:
+            conditions.append(column+"=?")
+            values.append(item)
+    sql = "SELECT * FROM beats WHERE "+" AND ".join(conditions)+" ORDER BY tick,stream LIMIT ? OFFSET ?"
+    uri = args.database.resolve().as_uri()+"?mode=ro"
+    with closing(sqlite3.connect(uri,uri=True)) as db:
+        db.execute("PRAGMA trusted_schema=OFF")
+        meta = db.execute("SELECT scale,clock FROM capture").fetchone()
+        if not meta:
+            raise ValueError("Incomplete capture")
+        print(f"Clock {meta[1]} · tick unit {meta[0]}",file=sys.stderr)
+        rows = db.execute(sql,(*values,args.limit or -1,args.offset))
+        target = args.csv.open("x",newline="",encoding="utf-8") if args.csv else nullcontext(sys.stdout)
+        with target as file:
+            writer = csv.writer(file,delimiter="," if args.csv else "\t",lineterminator="\n")
+            writer.writerow([c[0] for c in rows.description])
+            for row in rows:
+                name = row[0]
+                if args.csv and name.lstrip().startswith(("=","+","-","@")):
+                    name = "'"+name
+                writer.writerow((name,*row[1:4],int(row[4]),*row[5:]))

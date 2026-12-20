@@ -139,7 +139,7 @@ class Monitor:
 
 
 def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
-            interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None, transforms=()):
+            interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None, transforms=(), writer=None):
     if min(limit, stall_limit, packet_size) < 0:
         raise ValueError("Thresholds must be nonnegative")
     with waveform(path) as v:
@@ -184,10 +184,19 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         for edges,(time,state) in enumerate(v.edges(clk,wanted),1):
             bit = state.get(rst,"x")
             reset = False if rst is None else None if bit in "xz" else int(bit)==active
-            observations = {m.port.name:m.step(edges,time,state,reset) for m in monitors}
+            observations = {}
+            for m in monitors:
+                wait = m.run
+                fields = m.step(edges,time,state,reset)
+                if writer:
+                    writer.sample(m,edges,time,wait,fields)
+                observations[m.port.name] = fields
             for tracker in trackers:
                 tracker.step(edges,reset,observations[tracker.source],observations[tracker.sink])
         if not edges:
             raise ValueError("No known rising edges")
-        return dict(scale=v.scale, edges=edges, clock=next(n for n,c in v.names.items() if c==clk),
+        clock_name = clock or next(n for n,c in v.names.items() if c==clk)
+        if writer:
+            writer.db.execute("INSERT INTO capture VALUES(?,?,?)",(v.scale,clock_name,edges))
+        return dict(scale=v.scale, edges=edges, clock=clock_name,
                     reset=aliases, active_high=active, paths=[t.report() for t in trackers], streams=[m.report() for m in monitors])

@@ -13,3 +13,4 @@ PILOT.md
 *.egg-info/
 dist/
 streamscope_report.html
+*.streamscope.db*
