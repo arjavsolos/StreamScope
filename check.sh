@@ -30,3 +30,4 @@ run_trace_test() {
     "build/$top/V$top"
 }
 run_trace_test tb_traffic trace/stream_traffic.sv
+run_trace_test tb_ring trace/trace_ring.sv
