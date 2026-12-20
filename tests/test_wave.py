@@ -182,3 +182,12 @@ $var wire 2 j out_tkeep [1:0] $end
             args = ["analyze",str(self.path),"--no-html","--require"]
             self.assertEqual(main(args+["transfer"]),0)
             self.assertEqual(main(args+["stall"]),1)
+
+    def test_custom_map(self):
+        self.path.write_text(HEADER.replace("m_axis_t","bus_")+START+"#5 1! #6 0! 0a #15 1!")
+        mapping = {"tx":{"tdata":"top.bus_data","tready":"top.bus_ready","tvalid":"top.bus_valid"}}
+        p = analyze(self.path,mapping=mapping)["streams"][0]
+        self.assertEqual((p["name"],p["counts"]),("tx",{"withdrawn":1}))
+        mapping["tx"]["tvalid"]="top.does_not_exist"
+        with self.assertRaises(ValueError):
+            analyze(self.path,mapping=mapping)

@@ -37,6 +37,7 @@ def main(argv=None):
     run.add_argument("file", type=Path)
     run.add_argument("--auto-detect", action="store_true", help="Default behavior")
     run.add_argument("--clock")
+    run.add_argument("--map", type=Path, help="JSON interface pin mappings instead of discovery")
     run.add_argument("--track", nargs=2, action="append", default=[], metavar=("SOURCE","SINK"))
     run.add_argument("--depth", type=int, default=4096)
     run.add_argument("--require-drained", action="store_true")
@@ -96,12 +97,20 @@ def main(argv=None):
                 for p in v.ports():
                     print(p.name, p.width, "bits", *p.pins)
             return 0
-        report = analyze(args.file, clock=args.clock, reset_n=args.reset_n,
+        mapping = None
+        if args.map:
+            mapping = json.loads(args.map.read_text(encoding="utf-8"))
+            if not isinstance(mapping,dict):
+                raise ValueError("Mapping must be an object")
+        report = analyze(args.file, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
                          reset_high=args.reset_high, no_reset=args.no_reset,
                          interfaces=args.interface, limit=args.limit, track=args.track, depth=args.depth,
                          stall_limit=args.stall_limit, packet_size=args.packet_size)
         paths = [args.file] + ([args.json] if args.json else []) + ([] if args.no_html else [args.html])
-        if len(set(p.resolve() for p in paths)) != len(paths):
+        if args.map:
+            paths.append(args.map)
+        if (len(set(p.resolve() for p in paths)) != len(paths) or
+                any(a.exists() and b.exists() and a.samefile(b) for i,a in enumerate(paths) for b in paths[i+1:])):
             raise ValueError("Use distinct input and output paths")
         if not args.no_html:
             from .report import render

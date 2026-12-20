@@ -140,7 +140,7 @@ class Monitor:
 
 
 def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
-            interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096):
+            interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None):
     if min(limit, stall_limit, packet_size) < 0:
         raise ValueError("Thresholds must be nonnegative")
     opener = gzip.open if str(path).endswith(".gz") else open
@@ -156,7 +156,8 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             if len(polarity)>1:
                 raise ValueError("Specify reset polarity explicitly")
             active = polarity.pop()
-        ports = {p.name:p for p in v.ports()}
+        discovered = v.ports() if mapping is None else v.mapped_ports(mapping)
+        ports = {p.name:p for p in discovered}
         if not ports or set(interfaces)-ports.keys():
             raise ValueError("No matching stream. Use list to inspect discovered interfaces.")
         selected = [p for n,p in ports.items() if not interfaces or n in interfaces]

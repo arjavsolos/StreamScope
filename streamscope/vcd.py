@@ -63,6 +63,26 @@ class VCD:
                 pins = groups.setdefault(label, {})
                 if pins.setdefault(role.lower(), code) != code:
                     raise ValueError(f"Ambiguous signal for {label}")
+        yield from self._validate(groups)
+
+    def mapped_ports(self, mapping):
+        """Resolve only user-specified pins when auto-discovery is inappropriate."""
+        if not isinstance(mapping,dict) or not mapping:
+            raise ValueError("Mapping must be a nonempty object of interfaces")
+        groups = {}
+        allowed = {"tvalid","tready","tdata","tkeep","tlast","tuser","tid","tdest","tstrb"}
+        for label,pins in mapping.items():
+            if (not isinstance(label,str) or not label or not isinstance(pins,dict)
+                    or not {"tvalid","tready","tdata"} <= pins.keys() <= allowed):
+                raise ValueError(f"Invalid pin map for {label}")
+            groups[label] = {}
+            for role,path in pins.items():
+                if not isinstance(path,str) or path not in self.names:
+                    raise ValueError(f"Unknown signal for {label}.{role}")
+                groups[label][role] = self.names[path]
+        yield from self._validate(groups)
+
+    def _validate(self,groups):
         for label, pins in groups.items():
             if not {"tvalid", "tready", "tdata"} <= pins.keys():
                 continue
