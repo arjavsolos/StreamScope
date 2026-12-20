@@ -1,4 +1,5 @@
 import io
+from contextlib import redirect_stdout
 import unittest
 from streamscope.vcd import VCD
 
@@ -146,3 +147,20 @@ $var wire 2 j out_tkeep [1:0] $end
         t.step(4,False,{"x":3},{})
         t.step(5,False,{"x":4},{})
         self.assertEqual(t.report()["first_problem"]["edge"],5)
+
+    def test_regression(self):
+        quiet = redirect_stdout(io.StringIO())
+        quiet.__enter__()
+        self.addCleanup(quiet.__exit__,None,None,None)
+        self.run_trace(["1b","1b"])
+        baseline = self.path.with_suffix(".base")
+        current = self.path.with_suffix(".json")
+        baseline.write_text(json.dumps(analyze(self.path)))
+        self.run_trace(["0b","1b"])
+        current.write_text(json.dumps(analyze(self.path)))
+        args = ["compare",str(baseline),str(current)]
+        self.assertEqual(main(args),1)
+        self.assertEqual(main(args+["--allow-drop","50","--allow-stall-growth","1"]),0)
+        self.run_trace(["0b","0a"])
+        current.write_text(json.dumps(analyze(self.path)))
+        self.assertEqual(main(args+["--allow-drop","100","--allow-stall-growth","1"]),1)
