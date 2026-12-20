@@ -21,3 +21,9 @@ set argv [list "" dry]
 source [file join $here package.tcl]
 if {$sources ne $paths} {error "Package mismatch"}
 puts "PASS package manifest"
+set argv {}
+if {![catch {source [file join $here zynq.tcl]} err] || ![string match "Supply*" $err]} {error "Must require a board"}
+set argv {test:board:part:1.0 dry}
+source [file join $here zynq.tcl]
+if {[file tail $out] ne "test_board_part_1.0"} {error "Board output directory"}
+puts "PASS board selection"
