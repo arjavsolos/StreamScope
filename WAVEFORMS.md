@@ -222,3 +222,17 @@ inspect the interval from the reported start of backpressure through the
 event edge. If KEEP and data differ together, verify the byte mask first.
 These suggestions use local rules. They cannot identify the responsible
 RTL assignment from the waveform alone.
+
+### Inspect a pipeline offline
+
+```sh
+python -m streamscope pipeline run.db bench.in bench.mid bench.out --html pipeline.html
+```
+
+Open the new file locally and select any link. The first failing link opens
+automatically. The report embeds up to five accepted transfers per side,
+including payloads, around the divergence or at the end of a matched link.
+It omits idle cycles and raw waveform transitions. Use the edge and tick
+to locate the original samples. Peak latency covers the compared prefix.
+Add `--strict` to see recorded interface counts. A report is written even
+when comparison exits 1. Choose a fresh output filename for each run.

@@ -17,6 +17,7 @@ def main(argv=None):
     pipe.add_argument("stages", nargs="+")
     pipe.add_argument("--max-latency", type=int)
     pipe.add_argument("--json", action="store_true")
+    pipe.add_argument("--html", type=Path, help="Write an offline interactive pipeline report")
     pipe.add_argument("--strict", action="store_true", help="Also gate on recorded interface findings")
     example = sub.add_parser("demo", help="Write a small, reproducible VCD")
     example.add_argument("file", type=Path)

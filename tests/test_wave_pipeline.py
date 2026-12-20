@@ -56,3 +56,17 @@ class Pipeline(unittest.TestCase):
 
     def test_strict_with_intact_data(self):
         self.assertIsNone(self.check_path("1234", "--strict"))
+
+    def test_offline_report(self):
+        with tempfile.TemporaryDirectory() as root:
+            target = Path(root)/"pipeline.html"
+            self.check_path("123", "--html", str(target))
+            text = target.read_text(encoding="utf-8")
+            data = json.loads(text.split("const report=", 1)[1].split(";\n", 1)[0])
+            link = data["links"][1]
+            self.assertIsNone(link["issue"]["actual"])
+            self.assertEqual(link["context"]["expected"][-1]["beat"], 4)
+            self.assertEqual(link["context"]["actual"][-1]["beat"], 3)
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.check_path("1234", "--html", str(target))
+            self.assertEqual(target.read_text(encoding="utf-8"), text)

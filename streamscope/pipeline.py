@@ -68,6 +68,37 @@ def compare(db, source, sink, budget):
     return result
 
 
+def render(db, links, findings, args):
+    from pathlib import Path
+
+    panels = []
+    for link in links:
+        issue = link["issue"] or {}
+        context = {}
+        for side, name in (("expected", link["source"]), ("actual", link["sink"])):
+            focus = issue.get(side)
+            center = focus["beat"] if focus else max(1, link["matched"])
+            cursor = db.execute(
+                "SELECT beat,packet,edge,tick,wait,data,keep,strb,last,tid,dest,user "
+                "FROM beats WHERE stream=? AND beat BETWEEN ? AND ? ORDER BY beat",
+                (name, center-2, center+2))
+            context[side] = [evidence(row) for row in cursor]
+        panels.append(dict(link, context=context))
+
+    def safe(value):
+        if isinstance(value, dict):
+            return {key: safe(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [safe(item) for item in value]
+        return str(value) if isinstance(value, int) and abs(value) >= 2**53 else value
+
+    report = dict(links=panels, findings=findings, strict=args.strict, budget=args.max_latency)
+    data = json.dumps(safe(report)).replace("<", r"\u003c")
+    template = Path(__file__).with_name("pipeline.html").read_text(encoding="utf-8")
+    with args.html.open("x", encoding="utf-8") as output:
+        output.write(template.replace("/*REPORT*/", data))
+
+
 def run(args):
     names = args.stages
     if len(names) < 2 or len(set(names)) != len(names):
@@ -92,6 +123,8 @@ def run(args):
                 if counts:
                     findings[name] = counts
         links = [compare(db, a, b, args.max_latency) for a, b in zip(names, names[1:])]
+        if args.html:
+            render(db, links, findings, args)
     first = next((link for link in links if link["issue"]), None)
     passed = first is None and not findings
     if args.json:
