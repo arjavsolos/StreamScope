@@ -69,3 +69,14 @@ class Database(unittest.TestCase):
             w.sample(m,3,2**64-1,0,beat)
             self.assertEqual(db.execute("select packet,data,tick from beats where beat=2").fetchone(),
                              (2,hex(2**127),str(2**64-1)))
+
+    def test_html(self):
+        self.save()
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("UPDATE beats SET stream = '</script>'")
+            db.commit()
+        dest=self.db.with_suffix(".html")
+        self.query("--html",str(dest),"--limit","0")
+        html=dest.read_text(encoding="utf-8")
+        self.assertEqual(html.count(r"\u003c/script>"),5)
+        self.assertIn("0x29",html)

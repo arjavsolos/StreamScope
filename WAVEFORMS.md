@@ -143,3 +143,15 @@ python -m streamscope transactions example.streamscope.db --interface top.m_axis
 ```
 
 Tick bounds are inclusive in the waveform's native units. Filtering after analysis preserves the preceding stall history. The default page shows 100 rows. Use --offset and --limit for paging, --last for packet ends and --beat for a one-based transfer number. Data is the exact normalized word with disabled bytes zeroed. Wait counts consecutive stalled edges immediately before acceptance. Beat and packet numbers are per interface. Packet numbers describe observed TLAST segments in wire order without deinterleaving. An interrupted packet gets a new number after reset or unknown samples. With no TLAST signal the packet field is blank. The capture table records the clock, time unit and sampled edge count. Databases and exports may contain private payloads.
+
+### Browse accepted transfers offline
+
+```sh
+python -m streamscope transactions run.streamscope.db --limit 0 --html transfers.html
+```
+
+Open the standalone file in a browser. Search by interface, data, packet,
+minimum wait or time range. Browser filters only see exported rows. The CLI
+defaults to 100 rows. Use `--limit 0` for all matches up to 50,000 per HTML
+file. For larger runs, narrow the selection or export CSV. Anyone with the
+HTML can read all included payloads, even when filters hide them.

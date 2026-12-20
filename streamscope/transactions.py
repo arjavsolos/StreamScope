@@ -1,5 +1,6 @@
 """Indexed, local storage for accepted AXI stream transfers."""
 import csv
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -86,7 +87,9 @@ def parser(sub):
     p.add_argument("--end",type=int,default=2**64-1)
     p.add_argument("--limit",type=int,default=100,help="Maximum rows, 0 for all")
     p.add_argument("--offset",type=int,default=0)
-    p.add_argument("--csv",type=Path)
+    export = p.add_mutually_exclusive_group()
+    export.add_argument("--csv",type=Path)
+    export.add_argument("--html",type=Path)
 
 
 def search(args):
@@ -109,6 +112,17 @@ def search(args):
             raise ValueError("Incomplete capture")
         print(f"Clock {meta[1]} · tick unit {meta[0]}",file=sys.stderr)
         rows = db.execute(sql,(*values,args.limit or -1,args.offset))
+        if args.html:
+            table = []
+            for row in rows:
+                if len(table)>=50000:
+                    raise ValueError("Narrow the query to 50000 rows for HTML or use CSV")
+                table.append((*row[:4],str(int(row[4])),*row[5:]))
+            data = json.dumps([meta[1],meta[0],table],separators=(",",":")).replace("<",r"\u003c")
+            template = Path(__file__).with_name("table.html").read_text(encoding="utf-8")
+            with args.html.open("x",encoding="utf-8") as file:
+                file.write(template.replace("/*DATA*/",data))
+            return
         target = args.csv.open("x",newline="",encoding="utf-8") if args.csv else nullcontext(sys.stdout)
         with target as file:
             writer = csv.writer(file,delimiter="," if args.csv else "\t",lineterminator="\n")
