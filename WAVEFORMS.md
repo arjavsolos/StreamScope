@@ -197,3 +197,18 @@ for stalls and inspect `links.json` and `budget.json` in the same directory.
 The two links peak at five and six cycles. The five-cycle limit deliberately
 fails the second link to test localization. This is a workload-specific
 latency example, not a defect in the upstream design.
+
+For unfamiliar generic ready/valid designs, try
+
+```sh
+python -m streamscope list build/zip/chain.vcd --suggest-map candidates.json
+python -m streamscope analyze build/zip/chain.vcd --map candidates.json --clock chain.clk --reset-high chain.rst
+```
+
+Review the new JSON file between commands. Discovery groups valid, ready
+and data by scope and optional underscore prefix (for example rx_valid).
+For i_valid and o_valid it pairs the opposite direction's ready signal.
+Exact waveform aliases collapse to one candidate. Controls must be scalar
+and data byte aligned. Check handshake semantics and add any relevant
+sidebands yourself. Arbitrary names such as offer/accept still require a
+manual map unless a recognizable alias exists. Existing files are protected.

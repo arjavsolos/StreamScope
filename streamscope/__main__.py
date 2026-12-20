@@ -41,6 +41,7 @@ def main(argv=None):
     apb.add_argument("--strict",action="store_true")
     listing = sub.add_parser("list", help="Discover stream names")
     listing.add_argument("file", type=Path)
+    listing.add_argument("--suggest-map", type=Path, help="Write candidate generic ready/valid/data triplets")
     run = sub.add_parser("analyze", help="Check sampled AXI4-Stream offers")
     run.add_argument("file", type=Path)
     run.add_argument("--auto-detect", action="store_true", help="Default behavior")
@@ -106,6 +107,17 @@ def main(argv=None):
             return 0
         if args.action == "list":
             with waveform(args.file) as v:
+                if args.suggest_map:
+                    from .discovery import suggest
+                    candidates = suggest(v)
+                    if not candidates:
+                        raise ValueError("No generic ready/valid/data triplets found")
+                    with args.suggest_map.open("x", encoding="utf-8") as target:
+                        json.dump(candidates, target, indent=2)
+                    for label, pins in candidates.items():
+                        print(label, *pins.values())
+                    print("Review these three-signal candidates before using --map. Sidebands are omitted.")
+                    return 0
                 from .apb import buses
                 for name,pins in buses(v):
                     print(name,"APB",*pins)

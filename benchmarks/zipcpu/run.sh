@@ -36,3 +36,23 @@ if first["issue"] or second["issue"]["reason"] != "latency exceeded":
     raise SystemExit("Wrong latency diagnosis")
 print("PASS 512 transfers, five-cycle budget exceeded only on middle -> sink")
 PY
+python3 -m streamscope list "$dir/chain.vcd" --suggest-map "$work/auto.json"
+python3 -m streamscope analyze "$dir/chain.vcd" --clock chain.clk --reset-high chain.rst \
+    --map "$work/auto.json" --strict --db "$work/auto.db" --no-html
+python3 - "$work" <<'PY'
+import sqlite3, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+def transfers(name):
+    db = sqlite3.connect(root/name)
+    try:
+        rows = {}
+        for stream, *beat in db.execute("SELECT * FROM beats ORDER BY stream,beat"):
+            rows.setdefault(stream, []).append(beat)
+        return sorted(rows.values())
+    finally:
+        db.close()
+if transfers("run.db") != transfers("auto.db"):
+    raise SystemExit("Discovered transfers disagree with reference pin map")
+print("PASS automatic mapping matches reference transfers")
+PY
