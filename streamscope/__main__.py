@@ -23,6 +23,14 @@ def main(argv=None):
     sva.add_argument("file", type=Path)
     sva.add_argument("--interface")
     sva.add_argument("--out", type=Path, required=True)
+    apb = sub.add_parser("apb", help="Inspect a single APB3 peripheral")
+    apb.add_argument("file",type=Path)
+    apb.add_argument("--interface")
+    apb.add_argument("--clock")
+    apb.add_argument("--reset-n")
+    apb.add_argument("--json",type=Path)
+    apb.add_argument("--limit",type=int,default=100)
+    apb.add_argument("--strict",action="store_true")
     listing = sub.add_parser("list", help="Discover stream names")
     listing.add_argument("file", type=Path)
     run = sub.add_parser("analyze", help="Check sampled AXI4-Stream offers")
@@ -58,6 +66,18 @@ def main(argv=None):
             with args.out.open("x",encoding="ascii") as output:
                 output.write(code)
             return 0
+        if args.action == "apb":
+            from .apb import inspect
+            result = inspect(args.file, interface=args.interface, clock=args.clock,
+                             reset_n=args.reset_n, limit=args.limit)
+            if args.json:
+                if args.json.resolve()==args.file.resolve():
+                    raise ValueError("Use a separate output")
+                args.json.write_text(json.dumps(result,indent=2),encoding="utf-8")
+            print(result["name"],result["stats"],result["counts"])
+            for event in result["events"][:5]:
+                print(event)
+            return int(args.strict and bool(result["counts"] or not result["stats"]["active"]))
         if args.action == "demo":
             from .examples import demo, inject, write_vcd
             if args.trials < 0 or args.file.suffix != ".vcd":
@@ -69,6 +89,9 @@ def main(argv=None):
             opener = gzip.open if args.file.suffix == ".gz" else open
             with opener(args.file, "rt", encoding="utf-8") as source:
                 v = VCD(source)
+                from .apb import buses
+                for name,pins in buses(v):
+                    print(name,"APB",*pins)
                 for p in v.ports():
                     print(p.name, p.width, "bits", *p.pins)
             return 0
