@@ -37,3 +37,5 @@ grep -Eq '^[[:space:]]+[1-9][0-9]*[[:space:]]+RAMB(18|36)E1$' build/ring-map.log
 run_trace_test tb_capture rtl/axis_monitor.sv trace/*.sv ip/trace_axil.sv
 yowasp-yosys -p 'read_verilog -sv rtl/axis_monitor.sv trace/*.sv ip/trace_axil.sv; hierarchy -check -top trace_axil; proc; check -assert; log TRACE_OK' >build/probe.log
 grep -qx TRACE_OK build/probe.log
+cc -std=c11 -Wall -Wextra -Werror sw/read_trace.c -o build/read_trace
+python3 tests/test_reader.py
