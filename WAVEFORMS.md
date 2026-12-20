@@ -2,7 +2,21 @@
 
 ## Get started
 
-Use Python 3.10+ from the repository root. Either run `python -m streamscope` directly or install into a virtual environment with `python -m pip install .` to use the `streamscope` command below. The package runs locally with the Python standard library. No FPGA, browser server, tool license or API key is required for analysis. Your simulator must export digital VCD or gzip-compressed VCD with a .gz extension.
+Use Python 3.10+ from the repository root. Either run `python -m streamscope` directly or install into a virtual environment with `python -m pip install .` to use the `streamscope` command below. The built-in reader handles digital VCD and gzip-compressed VCD (.gz) with the Python standard library. No FPGA, browser server, tool license or API key is required for analysis.
+
+### Optional FST input
+
+Install the reader in the same environment as the CLI from the repository root.
+
+```sh
+python -m pip install '.[fst]'
+streamscope list simulation.fst
+streamscope analyze simulation.fst --auto-detect
+```
+
+The .fst extension selects pywellen. The same reader serves APB checks and assertion generation. It loads selected digital signals and merges their changes in timestamp order. Memory use depends on the selected histories. Both formats sample just before the rising edge. The tested environment uses Linux and Python 3.12.
+
+To generate paired test recordings with Verilator, install the LZ4 and zlib development headers (liblz4-dev and zlib1g-dev on Ubuntu). Run `CHECK_FST=1 bash tests/check_wave.sh --rtl` for the fault replay and `bash tests/check_fst.sh` for the Ethernet simulation. The latter downloads pinned upstream RTL on first use. Both compare complete JSON reports. The Ethernet test also compares generated assertions.
 
 ```sh
 streamscope demo broken.vcd

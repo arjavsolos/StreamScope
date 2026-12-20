@@ -1,9 +1,8 @@
 """APB3 single-select phase, hold and wait-state analysis."""
 from collections import Counter
-import gzip
 import re
 from .analyze import value
-from .vcd import VCD
+from .waveform import waveform
 
 
 def buses(v):
@@ -25,9 +24,7 @@ def buses(v):
 
 
 def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100):
-    opener = gzip.open if path.suffix==".gz" else open
-    with opener(path,"rt",encoding="utf-8") as source:
-        v = VCD(source)
+    with waveform(path) as v:
         choices = [(n,p) for n,p in buses(v) if interface is None or n==interface]
         if len(choices)!=1 or limit<0:
             raise ValueError("Select one APB bus and nonnegative limit. Found "+", ".join(n for n,_ in buses(v)))

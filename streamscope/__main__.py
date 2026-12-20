@@ -1,10 +1,9 @@
 import argparse
-import gzip
 import json
 import sys
 from pathlib import Path
 from .analyze import analyze
-from .vcd import VCD
+from .waveform import waveform
 
 
 def main(argv=None):
@@ -90,9 +89,7 @@ def main(argv=None):
             write_vcd(args.file, rows)
             return 0
         if args.action == "list":
-            opener = gzip.open if args.file.suffix == ".gz" else open
-            with opener(args.file, "rt", encoding="utf-8") as source:
-                v = VCD(source)
+            with waveform(args.file) as v:
                 from .apb import buses
                 for name,pins in buses(v):
                     print(name,"APB",*pins)

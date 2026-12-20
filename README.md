@@ -2,7 +2,7 @@
 
 ## Analyze a simulation locally
 
-Run the following from the repository root using Python 3.10 or newer. On Windows, use `py` in place of `python`. The analyzer has no external runtime dependencies.
+Run the following from the repository root using Python 3.10 or newer. On Windows, use `py` in place of `python`. VCD analysis needs only Python. For FST support run `python -m pip install '.[fst]'`.
 
 ```sh
 python -m streamscope demo first.vcd
@@ -11,7 +11,7 @@ python -m streamscope analyze first.vcd --auto-detect
 
 Open `streamscope_report.html` in a browser. Click the payload event at tick 75 and the LAST event at tick 95. The first input edge is reset. Use `demo first-clean.vcd --clean` for a compliant example. Demo files must be new. Report paths are overwritten on reruns.
 
-See the [waveform guide](WAVEFORMS.md) for real VCD files, troubleshooting, APB, path analysis, CI checks and assertion generation.
+See the [waveform guide](WAVEFORMS.md) for VCD and optional FST files, troubleshooting, APB, path analysis, CI checks and assertion generation.
 
 ## Hardware probe
 

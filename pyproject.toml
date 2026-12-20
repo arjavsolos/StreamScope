@@ -15,3 +15,6 @@ packages = ["streamscope"]
 
 [tool.setuptools.package-data]
 streamscope = ["viewer.html"]
+
+[project.optional-dependencies]
+fst = ["pywellen==0.25.7"]

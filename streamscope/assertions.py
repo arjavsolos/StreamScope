@@ -1,12 +1,9 @@
 """Generate a standalone checker with conventional pin names."""
-from .vcd import VCD
-import gzip
+from .waveform import waveform
 
 
 def generate(path, interface):
-    opener = gzip.open if path.suffix == ".gz" else open
-    with opener(path, "rt", encoding="utf-8") as file:
-        v = VCD(file)
+    with waveform(path) as v:
         choices = [p for p in v.ports() if not interface or p.name==interface]
     if len(choices)!=1:
         raise ValueError("Select one --interface from list")

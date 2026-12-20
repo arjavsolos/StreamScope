@@ -36,4 +36,12 @@ events = data["streams"][0]["events"]
 assert [(e["edge"],e["kind"]) for e in events] == [(819,"withdrawn"),(1376,"control"),(1933,"payload")],events
 print("PASS RTL trigger alignment")
 PY
+if [ "${CHECK_FST:-0}" = 1 ]; then
+    sed 's/real.vcd/real.fst/' "$work/dump.sv" >"$work/fst.sv"
+    "$v" --binary --trace-fst --timing -j 2 --top-module tb_trace --Mdir "$work/fstobj" rtl/axis_monitor.sv trace/*.sv "$work/fst.sv" >"$work/fst.log"
+    (cd "$work" && fstobj/Vtb_trace)
+    python3 -m streamscope analyze "$work/real.fst" --clock tb_trace.clk --reset-n tb_trace.reset_n --interface tb_trace --no-html --json "$work/fst.json"
+    cmp "$work/rtl.json" "$work/fst.json"
+    echo "PASS identical fault windows in VCD and FST"
+fi
 bash tests/check_sva.sh

@@ -1,7 +1,6 @@
 """Single-clock stream diagnostics. Keep only bounded fault windows."""
-import gzip
 from collections import Counter, deque
-from .vcd import VCD
+from .waveform import waveform
 
 HINTS = {
     "withdrawn": "Check whether VALID clears before VALID and READY are both high.",
@@ -143,9 +142,7 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None, transforms=()):
     if min(limit, stall_limit, packet_size) < 0:
         raise ValueError("Thresholds must be nonnegative")
-    opener = gzip.open if str(path).endswith(".gz") else open
-    with opener(path, "rt", encoding="utf-8") as file:
-        v = VCD(file)
+    with waveform(path) as v:
         clk = v.signal(clock, ("clk","aclk","clock","axis_aclk","s_axis_aclk","m_axis_aclk"))
         rst = None if no_reset else v.signal(reset_n or reset_high,
                     ("reset_n","rst_n","aresetn","resetn","rstn","reset","rst","s_axis_aresetn"), True)
