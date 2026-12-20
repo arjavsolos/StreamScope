@@ -9,3 +9,7 @@ PILOT.md
 *.jou
 /vivado*.log
 /.Xil/
+
+*.egg-info/
+dist/
+streamscope_report.html

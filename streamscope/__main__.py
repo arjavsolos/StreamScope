@@ -1,0 +1,60 @@
+import argparse
+import gzip
+import json
+import sys
+from pathlib import Path
+from .analyze import analyze
+from .vcd import VCD
+
+
+def main(argv=None):
+    cli = argparse.ArgumentParser(prog="streamscope")
+    sub = cli.add_subparsers(dest="action", required=True)
+    listing = sub.add_parser("list", help="Discover stream names")
+    listing.add_argument("file", type=Path)
+    run = sub.add_parser("analyze", help="Check sampled AXI4-Stream offers")
+    run.add_argument("file", type=Path)
+    run.add_argument("--auto-detect", action="store_true", help="Default behavior")
+    run.add_argument("--clock")
+    resets = run.add_mutually_exclusive_group()
+    resets.add_argument("--reset-n")
+    resets.add_argument("--reset-high")
+    resets.add_argument("--no-reset", action="store_true")
+    run.add_argument("--interface", action="append", default=[])
+    run.add_argument("--limit", type=int, default=100, help="Saved event windows per stream")
+    run.add_argument("--stall-limit", type=int, default=0)
+    run.add_argument("--packet-size", type=int, default=0)
+    run.add_argument("--json", type=Path)
+    run.add_argument("--strict", action="store_true", help="Exit 1 for findings or no usable cycles")
+    args = cli.parse_args(argv)
+    try:
+        if args.action == "list":
+            opener = gzip.open if args.file.suffix == ".gz" else open
+            with opener(args.file, "rt", encoding="utf-8") as source:
+                v = VCD(source)
+                for p in v.ports():
+                    print(p.name, p.width, "bits", *p.pins)
+            return 0
+        report = analyze(args.file, clock=args.clock, reset_n=args.reset_n,
+                         reset_high=args.reset_high, no_reset=args.no_reset,
+                         interfaces=args.interface, limit=args.limit,
+                         stall_limit=args.stall_limit, packet_size=args.packet_size)
+        if args.json:
+            if args.file.resolve() == args.json.resolve():
+                raise ValueError("Output would overwrite input")
+            args.json.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        print(report["edges"], "edges of", report["clock"], "· time unit", report["scale"])
+        failed = False
+        for port in report["streams"]:
+            s = port["stats"]
+            print(port["name"], s["beats"], "beats,", s["stalled"], "stalls,", port["counts"])
+            for e in port["events"][:5]:
+                print(f"  @{e['time']} {e['kind']} — {e['detail']}")
+            failed |= bool(port["counts"] or not s["cycles"])
+        return int(args.strict and failed)
+    except (ValueError, OSError, EOFError) as exc:
+        cli.error(str(exc))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

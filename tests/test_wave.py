@@ -35,3 +35,58 @@ class Parser(unittest.TestCase):
         v = VCD(io.StringIO(header + START + " bx c #3 1!"))
         self.assertEqual(v.signal(None, ["clk","aclk"]), "!")
         self.assertEqual(next(v.edges("!", {"c"}))[1]["c"], "x"*16)
+
+
+import gzip
+import json
+import tempfile
+from pathlib import Path
+from streamscope.analyze import analyze
+from streamscope.__main__ import main
+
+
+class Analysis(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)/"design.vcd"
+
+    def run_trace(self, rows, **options):
+        text = HEADER + START
+        for i, row in enumerate(rows):
+            text += f"#{10*i+1} 0! {row} #{10*i+5} 1! "
+        self.path.write_text(text)
+        return analyze(self.path, **options)["streams"][0]
+
+    def test_window(self):
+        port = self.run_trace(["", "b100000001 c", "1b b10 c 1e", "0a"], stall_limit=2)
+        self.assertEqual(port["counts"], {"stall":1,"control":1,"payload":1})
+        self.assertEqual(port["events"][1]["time"], 25)
+        self.assertEqual(len(port["events"][1]["window"]), 4)
+        self.assertEqual(port["stats"]["bytes"], 1)
+        self.assertEqual(port["stats"]["longest"], 2)
+        self.assertEqual(port["stats"]["idle"], 1)
+
+    def test_reset(self):
+        p = self.run_trace(["",'0" 0a','1" 1a','0a','1a','0a'],limit=1)
+        self.assertEqual(p["counts"], {"withdrawn":2})
+        self.assertEqual(len(p["events"]), 1)
+        self.assertEqual(p["stats"]["reset"],1)
+
+    def test_unknown(self):
+        p = self.run_trace(["bx00000001 c","bx c","b10 c 1b"])
+        self.assertEqual(p["counts"], {"unknown":1})
+        self.assertEqual(p["stats"]["beats"], 1)
+
+    def test_packet(self):
+        p = self.run_trace(["1b 1e","0e","","","1e"],packet_size=2)
+        self.assertEqual(p["counts"], {"packet":2})
+
+    def test_cli(self):
+        self.run_trace(["","0a"])
+        gz = self.path.with_suffix(".gz")
+        gz.write_bytes(gzip.compress(self.path.read_bytes()))
+        out = self.path.with_suffix(".json")
+        self.assertEqual(main(["analyze", str(gz), "--strict", "--json", str(out)]),1)
+        self.assertEqual(json.loads(out.read_text())["edges"],2)
+        self.assertEqual(main(["list", str(gz)]),0)

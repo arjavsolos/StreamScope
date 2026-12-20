@@ -1,0 +1,153 @@
+"""Single-clock stream diagnostics. Keep only bounded fault windows."""
+import gzip
+from collections import Counter, deque
+from .vcd import VCD
+
+HINTS = {
+    "withdrawn": "Check whether VALID clears before VALID and READY are both high.",
+    "payload": "Check the source read pointer and payload register enable during backpressure.",
+    "control": "Check that packet counters and sidebands advance with the held beat.",
+    "unknown": "Check reset, uninitialized drivers and waveform dump coverage.",
+    "stall": "Inspect downstream capacity and READY generation. A long stall is legal.",
+    "packet": "Check the expected packet size and the accepted-beat counter driving LAST.",
+}
+
+
+def value(bits):
+    return None if "x" in bits or "z" in bits else int(bits, 2)
+
+
+def decode(port, state):
+    bits = {k: state.get(code, "x") for k, code in port.pins.items()}
+    fields = {k: value(b) for k,b in bits.items() if k != "tdata"}
+    fields.setdefault("tkeep", (1 << (port.width//8))-1)
+    fields.setdefault("tstrb", fields["tkeep"])
+    fields.setdefault("tlast", 0)
+    active = (fields["tkeep"] or 0) & (fields["tstrb"] or 0)
+    data = bits["tdata"].rjust(port.width, "x")
+    lanes = [value(data[-8*(i+1):len(data)-8*i]) if active >> i & 1 else 0
+             for i in range(port.width//8)]
+    fields["tdata"] = None if None in lanes else sum(b << (8*i) for i,b in enumerate(lanes))
+    return fields
+
+
+class Monitor:
+    def __init__(self, port, limit, stall_limit, packet_size):
+        self.port, self.limit = port, limit
+        self.stall_limit, self.packet_size = stall_limit, packet_size
+        self.stats = dict.fromkeys("cycles beats bytes packets stalled longest idle unknown reset".split(), 0)
+        self.totals = Counter()
+        self.events = []
+        self.history = deque(maxlen=4)
+        self.pending = []
+        self.run = self.length = 0
+        self.held = None
+
+    def emit(self, kind, detail, row):
+        self.totals[kind] += 1
+        if len(self.events) < self.limit:
+            event = dict(kind=kind, detail=detail, hint=HINTS[kind],
+                         time=row["time"], edge=row["edge"], window=[*self.history, row])
+            self.events.append(event)
+            self.pending.append(event)
+
+    def clear(self):
+        self.run = self.length = 0
+        self.held = None
+        self.history.clear()
+        self.pending.clear()
+
+    def step(self, edge, time, state, reset):
+        stats = self.stats
+        if reset is True:
+            stats["reset"] += 1
+            self.clear()
+            return
+        stats["cycles"] += 1
+        f = decode(self.port, state)
+        valid, ready = f["tvalid"], f["tready"]
+        row = dict(edge=edge, time=time, **f)
+        for event in self.pending:
+            event["window"].append(row)
+        self.pending = [e for e in self.pending if edge-e["edge"] < 4]
+        if reset is None or valid is None or (valid and None in f.values()):
+            stats["unknown"] += 1
+            self.emit("unknown", "Uncertain reset or active signals. Checks interrupted.", row)
+            self.clear()
+            return
+        if self.held:
+            old = self.held
+            if not valid:
+                self.emit("withdrawn", "VALID dropped while a beat was pending.", row)
+            else:
+                changed = [k for k in f if k not in ("tready","tdata") and f[k]!=old[k]]
+                if changed:
+                    self.emit("control", ", ".join(f"{k.upper()} {old[k]} → {f[k]}" for k in changed), row)
+                common = old["tkeep"] & f["tkeep"] & old["tstrb"] & f["tstrb"]
+                diff = old["tdata"] ^ f["tdata"]
+                lanes = [i for i in range(self.port.width//8) if common >> i & 1 and diff >> (8*i) & 255]
+                if lanes:
+                    self.emit("payload", f"Enabled byte lanes {lanes} changed from "
+                              f"{old['tdata']:#x} to {f['tdata']:#x}.", row)
+        self.held = f if valid and not ready else None
+        if self.held:
+            stats["stalled"] += 1
+            self.run += 1
+            stats["longest"] = max(stats["longest"], self.run)
+            if self.run == self.stall_limit:
+                self.emit("stall", f"READY low for {self.run} consecutive valid clocks.", row)
+        else:
+            self.run = 0
+            if not valid:
+                stats["idle"] += 1
+            else:
+                stats["beats"] += 1
+                stats["bytes"] += f["tkeep"].bit_count()
+                stats["packets"] += f["tlast"]
+                self.length += 1
+                if self.packet_size and self.length <= self.packet_size and bool(f["tlast"]) != (self.length == self.packet_size):
+                    self.emit("packet", f"Unexpected LAST={f['tlast']} at beat {self.length} of {self.packet_size}.", row)
+                if f["tlast"]:
+                    self.length = 0
+        self.history.append(row)
+
+    def report(self):
+        return dict(name=self.port.name, width=self.port.width, stats=self.stats,
+                    counts=dict(self.totals), events=self.events, pending=bool(self.held))
+
+
+def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
+            interfaces=(), limit=100, stall_limit=0, packet_size=0):
+    if min(limit, stall_limit, packet_size) < 0:
+        raise ValueError("Thresholds must be nonnegative")
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as file:
+        v = VCD(file)
+        clk = v.signal(clock, ("clk","aclk","clock","axis_aclk","s_axis_aclk","m_axis_aclk"))
+        rst = None if no_reset else v.signal(reset_n or reset_high,
+                    ("reset_n","rst_n","aresetn","resetn","rstn","reset","rst","s_axis_aresetn"), True)
+        aliases = [n for n,c in v.names.items() if c == rst]
+        active = bool(reset_high)
+        if not (reset_high or reset_n) and aliases:
+            polarity = {n.split(".")[-1].lower() in ("reset","rst") for n in aliases}
+            if len(polarity)>1:
+                raise ValueError("Specify reset polarity explicitly")
+            active = polarity.pop()
+        ports = {p.name:p for p in v.ports()}
+        if not ports or set(interfaces)-ports.keys():
+            raise ValueError("No matching stream. Use list to inspect discovered interfaces.")
+        selected = [p for n,p in ports.items() if not interfaces or n in interfaces]
+        if packet_size and any("tlast" not in p.pins for p in selected):
+            raise ValueError("Packet size requires TLAST")
+        monitors = [Monitor(p,limit,stall_limit,packet_size) for p in selected]
+        wanted = {code for p in selected for code in p.pins.values()} | {rst}
+        edges = 0
+        for edges,(time,state) in enumerate(v.edges(clk,wanted),1):
+            bit = state.get(rst,"x")
+            reset = False if rst is None else None if bit in "xz" else int(bit)==active
+            for monitor in monitors:
+                monitor.step(edges,time,state,reset)
+        if not edges:
+            raise ValueError("No known rising edges")
+        return dict(scale=v.scale, edges=edges, clock=next(n for n,c in v.names.items() if c==clk),
+                    reset=aliases, active_high=active, streams=[m.report() for m in monitors])
