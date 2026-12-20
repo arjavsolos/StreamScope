@@ -60,6 +60,55 @@
         "all"
       ],
       "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Route trace core",
+      "type": "shell",
+      "command": "vivado",
+      "args": [
+        "-mode",
+        "batch",
+        "-source",
+        "fpga/project.tcl",
+        "-tclargs",
+        "xc7z010clg400-1",
+        "trace"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Package trace IP",
+      "type": "shell",
+      "command": "vivado",
+      "args": [
+        "-mode",
+        "batch",
+        "-source",
+        "fpga/package.tcl"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "StreamScope: Create Zynq demo",
+      "type": "shell",
+      "command": "vivado",
+      "args": [
+        "-mode",
+        "batch",
+        "-source",
+        "fpga/zynq.tcl",
+        "-tclargs",
+        "${input:boardPreset}",
+        "design"
+      ],
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "boardPreset",
+      "type": "promptString",
+      "description": "Exact Zynq-7000 board VLNV from Vivado get_board_parts"
     }
   ]
 }

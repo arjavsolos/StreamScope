@@ -5,3 +5,7 @@ PILOT.md
 .env
 *.vcd
 *.fst
+
+*.jou
+/vivado*.log
+/.Xil/

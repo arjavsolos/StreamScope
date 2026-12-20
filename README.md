@@ -1,6 +1,10 @@
 # StreamScope 0.2.3 | AXI4-Stream monitor
 
-A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Lite wrapper lets a processor read a frozen measurement while new traffic continues. Simulation and generic synthesis only. No board timing results yet.
+A passive hardware probe for stalled AXI4-Stream transfers. The optional AXI4-Lite wrapper lets a processor read a frozen measurement while new traffic continues. Verified in simulation with Yosys resource estimates. No board timing results yet.
+
+## Inspect a fault waveform
+
+Open [dashboard/trace.html](dashboard/trace.html) locally for a simulated 256-clock capture. Jump to clock 260 and compare the stalled payload with the word accepted on the next edge. Run `bash check.sh` to regenerate `build/trace.json` from AXI-Lite reads. The [FPGA guide](fpga/README.md) covers Vivado tasks, IP packaging, a Zynq-7000 demo, Linux UIO readback and the register map. Vendor builds and physical board testing are pending.
 
 ## Try the dashboard
 
@@ -14,7 +18,7 @@ The graph shows transfer, stall and idle fractions over each captured window. Av
 
 ## VS Code quick start
 
-On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect ten PASS lines. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
+On Windows, open this repository in a **WSL Ubuntu** window in VS Code. On Linux, open the folder directly. Install the prerequisites in First run below. In Terminal > Run Task choose **StreamScope: Install simulator and synthesis tools** once. Then press **Ctrl+Shift+B** to run lint, the bus test, the four stream simulations, C driver integration test and wrapper synthesis. A terminal alternative is `bash check.sh` after setup. Expect sixteen PASS lines, including trace capture and Linux reader tests. See build/synthesis.log for the complete wrapper report. Yosys implements the snapshot array as registers.
 
 Start with [the tap](rtl/axis_monitor.sv), then [the register interface](rtl/axis_monitor_axil.sv) and [its test](tests/tb_axil.sv).
 
