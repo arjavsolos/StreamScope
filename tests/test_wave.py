@@ -119,3 +119,30 @@ class Analysis(unittest.TestCase):
         self.assertIn("withdrawn",html.read_text())
         self.assertNotIn("</script><b>",render({"name":"</script><b>"}))
         self.assertIn('"18446744073709551615"',render({"word":2**64-1}))
+
+    def test_two_interfaces(self):
+        signals = """$var wire 1 u out_tvalid $end
+$var wire 1 v out_tready $end
+$var wire 16 w out_tdata [15:0] $end
+$var wire 2 j out_tkeep [1:0] $end
+"""
+        path = [("top.m_axis","top.out")]
+        wave = HEADER.replace("$upscope",signals+"$upscope") + START + (
+            " 1b 0u 1v b1 j #5 1! #10 0! b10 c 1u b1 w #15 1! #20 0! 0a b10 w #25 1!")
+        self.path.write_text(wave)
+        link = analyze(self.path,track=path)["paths"][0]
+        self.assertEqual((link["matched"],link["mean_latency"],link["pending"]),(2,1,0))
+        self.path.write_text(wave.replace("b10 w","b11 w"))
+        bad = analyze(self.path,track=path)["paths"][0]["first_problem"]
+        self.assertEqual((bad["edge"],bad["source_edge"]),(3,2))
+
+    def test_queue(self):
+        from streamscope.path import Tracker
+        t = Tracker("a","b",1)
+        t.step(1,False,{"x":3},{"x":3})
+        t.step(2,False,{"x":3},{})
+        t.step(3,True,None,None)
+        self.assertEqual(t.report()["flushed"],1)
+        t.step(4,False,{"x":3},{})
+        t.step(5,False,{"x":4},{})
+        self.assertEqual(t.report()["first_problem"]["edge"],5)

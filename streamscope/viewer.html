@@ -42,6 +42,14 @@ const titles={control:"Control changed",withdrawn:"VALID dropped",payload:"Data 
 const hex=v=>v==null?"?":"0x"+BigInt(v).toString(16).toUpperCase();
 label("clock",report.clock+" · "+report.edges+" edges · "+report.scale+" per tick");
 report.streams.forEach((s,i)=>get("port").add(new Option(s.name+" · "+s.width+" bits",i)));
+for(const path of report.paths){
+  const card=node("article","");
+  card.append(node("b",path.source+" → "+path.sink));
+  const delay=path.matched?path.min_latency+" / "+path.mean_latency.toFixed(2)+" / "+path.max_latency:"—";
+  card.append(node("div",path.matched+" matched · "+path.pending+" pending · "+path.flushed+" reset-flushed · peak queue "+path.peak+" · min / mean / max clocks "+delay));
+  if(path.first_problem)card.append(node("code",JSON.stringify(path.first_problem)));
+  get("overview").append(card);
+}
 function focusEvent(e,button){
   for(const b of get("events").children)b.setAttribute("aria-current",b===button);
   label("marker",titles[e.kind]+" · edge "+e.edge+" · tick "+e.time);

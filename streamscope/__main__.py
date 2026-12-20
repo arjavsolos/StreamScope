@@ -20,6 +20,9 @@ def main(argv=None):
     run.add_argument("file", type=Path)
     run.add_argument("--auto-detect", action="store_true", help="Default behavior")
     run.add_argument("--clock")
+    run.add_argument("--track", nargs=2, action="append", default=[], metavar=("SOURCE","SINK"))
+    run.add_argument("--depth", type=int, default=4096)
+    run.add_argument("--require-drained", action="store_true")
     resets = run.add_mutually_exclusive_group()
     resets.add_argument("--reset-n")
     resets.add_argument("--reset-high")
@@ -50,7 +53,7 @@ def main(argv=None):
             return 0
         report = analyze(args.file, clock=args.clock, reset_n=args.reset_n,
                          reset_high=args.reset_high, no_reset=args.no_reset,
-                         interfaces=args.interface, limit=args.limit,
+                         interfaces=args.interface, limit=args.limit, track=args.track, depth=args.depth,
                          stall_limit=args.stall_limit, packet_size=args.packet_size)
         paths = [args.file] + ([args.json] if args.json else []) + ([] if args.no_html else [args.html])
         if len(set(p.resolve() for p in paths)) != len(paths):
@@ -69,6 +72,14 @@ def main(argv=None):
             for e in port["events"][:5]:
                 print(f"  @{e['time']} {e['kind']} — {e['detail']}")
             failed |= bool(port["counts"] or not s["cycles"])
+        for link in report["paths"]:
+            print(link["source"], "→", link["sink"], link["matched"], "matched,",
+                  link["pending"], "pending, mean latency", link["mean_latency"], "clocks")
+            if link["first_problem"]:
+                print(link["first_problem"])
+                failed = True
+            if args.require_drained and link["pending"]:
+                return 1
         return int(args.strict and failed)
     except (ValueError, OSError, EOFError) as exc:
         cli.error(str(exc))

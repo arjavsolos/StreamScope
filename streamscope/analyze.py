@@ -110,6 +110,7 @@ class Monitor:
                 if f["tlast"]:
                     self.length = 0
         self.history.append(row)
+        return f if valid and ready else {}
 
     def report(self):
         return dict(name=self.port.name, width=self.port.width, stats=self.stats,
@@ -117,7 +118,7 @@ class Monitor:
 
 
 def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
-            interfaces=(), limit=100, stall_limit=0, packet_size=0):
+            interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096):
     if min(limit, stall_limit, packet_size) < 0:
         raise ValueError("Thresholds must be nonnegative")
     opener = gzip.open if str(path).endswith(".gz") else open
@@ -140,14 +141,24 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         if packet_size and any("tlast" not in p.pins for p in selected):
             raise ValueError("Packet size requires TLAST")
         monitors = [Monitor(p,limit,stall_limit,packet_size) for p in selected]
+        trackers = []
+        for src, dst in track:
+            from .path import Tracker
+            by_name = {p.name:p for p in selected}
+            if src not in by_name or dst not in by_name:
+                raise ValueError("Both path endpoints must be selected")
+            if by_name[src].width != by_name[dst].width:
+                raise ValueError("Path comparison requires equal data widths")
+            trackers.append(Tracker(src,dst,depth))
         wanted = {code for p in selected for code in p.pins.values()} | {rst}
         edges = 0
         for edges,(time,state) in enumerate(v.edges(clk,wanted),1):
             bit = state.get(rst,"x")
             reset = False if rst is None else None if bit in "xz" else int(bit)==active
-            for monitor in monitors:
-                monitor.step(edges,time,state,reset)
+            observations = {m.port.name:m.step(edges,time,state,reset) for m in monitors}
+            for tracker in trackers:
+                tracker.step(edges,reset,observations[tracker.source],observations[tracker.sink])
         if not edges:
             raise ValueError("No known rising edges")
         return dict(scale=v.scale, edges=edges, clock=next(n for n,c in v.names.items() if c==clk),
-                    reset=aliases, active_high=active, streams=[m.report() for m in monitors])
+                    reset=aliases, active_high=active, paths=[t.report() for t in trackers], streams=[m.report() for m in monitors])
