@@ -32,4 +32,5 @@ run_trace_test() {
 run_trace_test tb_traffic trace/stream_traffic.sv
 run_trace_test tb_ring trace/trace_ring.sv
 run_trace_test tb_trace rtl/axis_monitor.sv trace/*.sv
-yowasp-yosys -p 'read_verilog -sv rtl/axis_monitor.sv trace/*.sv; synth_xilinx -family xc7 -top axis_trace -noiopad -noclkbuf; check -assert; select -assert-any t:RAMB18E1 t:RAMB36E1' >build/ring-map.log
+bash estimate.sh axis_trace
+grep -Eq '^[[:space:]]+[1-9][0-9]*[[:space:]]+RAMB(18|36)E1$' build/ring-map.log
