@@ -28,6 +28,8 @@ def main(argv=None):
     run.add_argument("--limit", type=int, default=100, help="Saved event windows per stream")
     run.add_argument("--stall-limit", type=int, default=0)
     run.add_argument("--packet-size", type=int, default=0)
+    run.add_argument("--html", type=Path, default=Path("streamscope_report.html"))
+    run.add_argument("--no-html", action="store_true")
     run.add_argument("--json", type=Path)
     run.add_argument("--strict", action="store_true", help="Exit 1 for findings or no usable cycles")
     args = cli.parse_args(argv)
@@ -50,9 +52,14 @@ def main(argv=None):
                          reset_high=args.reset_high, no_reset=args.no_reset,
                          interfaces=args.interface, limit=args.limit,
                          stall_limit=args.stall_limit, packet_size=args.packet_size)
+        paths = [args.file] + ([args.json] if args.json else []) + ([] if args.no_html else [args.html])
+        if len(set(p.resolve() for p in paths)) != len(paths):
+            raise ValueError("Use distinct input and output paths")
+        if not args.no_html:
+            from .report import render
+            args.html.write_text(render(report), encoding="utf-8")
+            print("Report", args.html)
         if args.json:
-            if args.file.resolve() == args.json.resolve():
-                raise ValueError("Output would overwrite input")
             args.json.write_text(json.dumps(report, indent=2), encoding="utf-8")
         print(report["edges"], "edges of", report["clock"], "· time unit", report["scale"])
         failed = False

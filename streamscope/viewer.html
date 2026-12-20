@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StreamScope · Waveform report</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#152f40;background:#eff3f5;font:15px/1.5 system-ui}
+header{background:#10283a;color:white;padding:18px 0}main,nav{width:min(94%,1200px);margin:auto}
+nav,.row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+strong{font-size:21px}main{padding:24px 0}h1{font-size:27px;letter-spacing:-.04em;margin:0}
+select,button{font:inherit;padding:8px 12px;border-radius:7px;border:1px solid #c3d0da;background:white;max-width:100%;color:inherit;cursor:pointer}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:18px 0}
+article,.card,aside{background:white;border:1px solid #d7e2e7;border-radius:12px;min-width:0;padding:16px}
+.card b{display:block;font-size:23px}small{color:#496475;font-weight:650;letter-spacing:.04em}
+#split{display:grid;grid-template-columns:245px minmax(0,1fr);gap:14px}
+#events{max-height:440px;overflow:auto}aside button{width:100%;text-align:left;margin-top:6px;border:0;background:#f0f5f7}
+aside button[aria-current=true]{background:#123a4b;color:white}
+#plot{overflow:auto;background:#10283a;border-radius:9px}
+svg{display:block;width:100%;min-width:720px;font:13px monospace}
+h2{font-size:21px;margin:8px 0}#hint{border-left:3px solid #079a86;padding:9px 14px;background:#eaf8f6}
+#detail,#hint,td,nav{overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font:13px/1.5 monospace}
+td,th{text-align:left;padding:7px;border-bottom:1px solid #dee8ec;white-space:nowrap}
+tr.focus{background:#ffedcf}footer{color:#48616e;padding:18px 0}
+#overview{margin:16px 0}#status{margin:10px 0}
+@media(max-width:720px){#split{grid-template-columns:1fr}#events{max-height:132px}aside,article{padding:12px}}
+</style>
+<header><nav><strong>StreamScope / Analyze</strong><span id="clock"></span></nav></header>
+<main><div class="row"><h1>Stream diagnostics</h1><select id="port" aria-label="Interface"></select></div>
+<div id="cards"></div>
+<div id="overview"></div>
+<div id="split"><aside><div class="row"><b>Events</b><select id="filter" aria-label="Event type"></select></div>
+<p id="status"></p><div id="events"></div></aside>
+<article><small id="marker"></small><h2 id="detail"></h2><div id="plot"></div>
+<p id="hint"></p><div style="overflow:auto"><table id="samples"></table></div></article></div>
+<footer>Clock edges include reset. Percentages use non-reset edges. Unknown samples interrupt checking. Data displays only enabled bytes. Diagnostic suggestions are hypotheses. Traces may include multiple views of one physical bus.</footer>
+</main>
+<script>
+const report=/*REPORT*/;
+const get=id=>document.getElementById(id);
+const label=(id,v)=>get(id).textContent=v;
+const node=(tag,value)=>{const n=document.createElement(tag);n.textContent=value;return n};
+const titles={control:"Control changed",withdrawn:"VALID dropped",payload:"Data changed",stall:"Long stall",packet:"Packet size",unknown:"Unknown value"};
+const hex=v=>v==null?"?":"0x"+BigInt(v).toString(16).toUpperCase();
+label("clock",report.clock+" · "+report.edges+" edges · "+report.scale+" per tick");
+report.streams.forEach((s,i)=>get("port").add(new Option(s.name+" · "+s.width+" bits",i)));
+function focusEvent(e,button){
+  for(const b of get("events").children)b.setAttribute("aria-current",b===button);
+  label("marker",titles[e.kind]+" · edge "+e.edge+" · tick "+e.time);
+  label("detail",e.detail);label("hint",e.hint);
+  const table=get("samples");table.replaceChildren();
+  const head=table.insertRow();
+  const keys=Object.keys(e.window[0]).filter(k=>k.startsWith("t"));
+  for(const k of ["Edge","Tick",...keys])head.append(node("th",k.toUpperCase()));
+  for(const r of e.window){
+    const row=table.insertRow();if(r.edge===e.edge)row.className="focus";
+    for(const v of [r.edge,r.time,...keys.map(k=>["tdata","tkeep","tstrb"].includes(k)?hex(r[k]):r[k]??"?")])
+      row.insertCell().textContent=v;
+  }
+  const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  svg.setAttribute("viewBox","0 0 880 205");
+  const draw=(tag,attrs,v="")=>{
+    const n=document.createElementNS(svg.namespaceURI,tag);
+    for(const [k,a] of Object.entries(attrs))n.setAttribute(k,a);
+    n.textContent=v;svg.append(n);
+  };
+  const w=774/e.window.length;
+  const text=(x,y,v)=>draw("text",{x,y,fill:"#e1eef3"},v);
+  ["EDGE","VALID","READY","LAST","DATA"].forEach((k,i)=>text(12,25+i*40,k));
+  e.window.forEach((r,i)=>{
+    const x=98+w*i;
+    draw("rect",{x,y:4,width:w,height:195,fill:r.edge===e.edge?"#894521":"#153649",stroke:"#26485c"});
+    text(x+6,25,r.edge);
+    ["tvalid","tready","tlast"].forEach((k,j)=>{
+      const y=72+j*40,prev=e.window[i-1]?.[k]??r[k];
+      if(r[k]==null)text(x+6,y,"X");
+      else draw("path",{d:"M"+x+" "+(y-20*prev)+"V"+(y-20*r[k])+"h"+w,stroke:"#65efd2","stroke-width":2,fill:"none"});
+    });
+    const word=hex(r.tdata);
+    text(x+6,185,word.length>10?"…"+word.slice(-8):word);
+  });
+  get("plot").replaceChildren(svg);
+}
+function refresh(){
+  const p=report.streams[get("port").value],s=p.stats;
+  const pct=v=>s.cycles?(100*v/s.cycles).toFixed(1)+"%":"—";
+  get("cards").replaceChildren();
+  for(const [k,v] of Object.entries({"Transfers":s.beats,"Bytes":s.bytes,"Utilization":pct(s.beats),"Stalled":pct(s.stalled),"Longest stall":s.longest,"Packets":s.packets,"Unknown":s.unknown})){
+    const c=node("div","");c.className="card";c.append(node("small",k),node("b",v));get("cards").append(c);
+  }
+  const type=get("filter").value;
+  const events=p.events.filter(e=>!type||e.kind===type);
+  const total=type?p.counts[type]||0:Object.values(p.counts).reduce((a,b)=>a+b,0);
+  label("status",events.length+" of "+total+" saved"+(p.pending?" · pending beat":""));
+  for(const id of ["events","marker","plot","samples","hint","detail"])get(id).replaceChildren();
+  events.forEach(e=>{
+    const b=node("button","#"+e.edge+" · "+titles[e.kind]);
+    b.onclick=()=>focusEvent(e,b);get("events").append(b);
+  });
+  if(events.length)get("events").firstChild.click();
+  else label("detail",!s.cycles?"No active clocks":total?"Event windows omitted":type?"No matching events":"No findings in this capture");
+}
+get("filter").add(new Option("All",""));
+for(const [k,v] of Object.entries(titles))get("filter").add(new Option(v,k));
+get("filter").onchange=refresh;
+get("port").onchange=()=>{get("filter").value="";refresh()};
+refresh();
+</script></html>

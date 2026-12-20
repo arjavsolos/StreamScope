@@ -87,7 +87,7 @@ class Analysis(unittest.TestCase):
         gz = self.path.with_suffix(".gz")
         gz.write_bytes(gzip.compress(self.path.read_bytes()))
         out = self.path.with_suffix(".json")
-        self.assertEqual(main(["analyze", str(gz), "--strict", "--json", str(out)]),1)
+        self.assertEqual(main(["analyze", str(gz), "--strict", "--no-html", "--json", str(out)]),1)
         self.assertEqual(json.loads(out.read_text())["edges"],2)
         self.assertEqual(main(["list", str(gz)]),0)
 
@@ -110,3 +110,12 @@ class Analysis(unittest.TestCase):
             self.assertEqual(p["counts"],{} if clean else {"withdrawn":32,"payload":32,"control":64})
             self.assertEqual([e["edge"] for e in p["events"]],[] if clean else list(range(2,257,2)))
             self.path.unlink()
+
+    def test_report(self):
+        from streamscope.report import render
+        self.run_trace(["","0a"])
+        html = self.path.with_suffix(".html")
+        main(["analyze", str(self.path), "--html",str(html)])
+        self.assertIn("withdrawn",html.read_text())
+        self.assertNotIn("</script><b>",render({"name":"</script><b>"}))
+        self.assertIn('"18446744073709551615"',render({"word":2**64-1}))
