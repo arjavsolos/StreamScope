@@ -1,0 +1,5 @@
+# External AXI stream benchmark
+
+From the repository root run `bash benchmarks/axis/run.sh` with the normal Verilator environment, curl and sha256sum. The first run downloads three checksum-pinned RTL files from [verilog-axis](https://github.com/alexforencich/verilog-axis/tree/48ff7a7e2ef782cf778d47910cf85835c64b1bce/rtl). Subsequent runs use the verified cache. Generated waveforms and reports stay under build/upstream.
+
+The local testbench drives 128 packets through a three-stage register pipeline and FIFO under periodic backpressure. A separate scoreboard checks the raw output. In the second simulation the testbench flips the low bit of the 512th word on the observed output only. This is an injected fault outside the upstream design. Both runs should have zero hold violations. Compare clean.html with inject.html. The second path should first disagree at edge 952, with 511 expected and 510 seen. Pending entries at that point reflect the queue when matching stopped. They do not indicate lost data.
