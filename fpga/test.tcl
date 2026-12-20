@@ -13,3 +13,11 @@ proc create_clock {args} {
 source [file join $here core.xdc]
 if {![info exists clock_ok]} {error "Missing clock"}
 puts "PASS clock constraint"
+set argv [list xc7z010clg400-1 trace-dry]
+source [file join $here project.tcl]
+if {$top ne "streamscope_trace" || [llength $paths]!=6} {error "Wrong IP manifest"}
+puts "PASS trace manifest"
+set argv [list "" dry]
+source [file join $here package.tcl]
+if {$sources ne $paths} {error "Package mismatch"}
+puts "PASS package manifest"

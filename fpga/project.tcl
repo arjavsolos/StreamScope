@@ -3,16 +3,22 @@ set root [file dirname [file dirname [file normalize [info script]]]]
 set part [lindex $argv 0]
 if {$part eq ""} {set part xc7z010clg400-1}
 if {![regexp {^[a-zA-Z0-9_-]+$} $part]} {error "Invalid FPGA part"}
-set out [file join $root build vivado $part]
 set top stream_selftest
 set sources [list rtl/axis_monitor.sv examples/stream_selftest.sv]
+source [file join $root fpga manifest.tcl]
+switch -- [lindex $argv 1] {
+    trace - trace-dry {set top streamscope_trace; set sources $trace_files}
+    "" - dry - selftest {}
+    default {error "Expected trace or selftest"}
+}
+set out [file join $root build vivado $part $top]
 set paths {}
 foreach src $sources {
     set path [file join $root $src]
     if {![file isfile $path]} {error "Missing $src"}
     lappend paths $path
 }
-if {[lindex $argv 1] eq "dry"} {
+if {[string match *dry [lindex $argv 1]]} {
     puts [list $top $part $paths]
     return
 }

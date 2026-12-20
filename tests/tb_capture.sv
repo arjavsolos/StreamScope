@@ -6,7 +6,7 @@ module tb_capture;
     wire awr,wr,arready,bv,rv,frozen;
     wire [1:0] br,rr;
     wire [31:0] value;
-    trace_axil #(.DEMO(1)) dut(
+    streamscope_trace #(.DEMO(1)) dut(
         .clk(clk),.reset_n(reset_n),.frozen(frozen),
         .probe_valid(1'b0),.probe_ready(1'b0),.probe_last(1'b0),.probe_keep(4'b0),.probe_data(32'b0),
         .s_axi_awaddr(address),.s_axi_araddr(address),.s_axi_arprot(3'b0),.s_axi_awprot(3'b0),
