@@ -335,3 +335,23 @@ Single runs on Linux with Python 3.12.16, using the analyzer at 916ce69.
 All four checks passed. The dense 100 MB file exercised more clock edges
 than the 10 GB fabric file. These synthetic runs do not establish a memory
 bound for designs with many signals, interfaces or retained event windows.
+
+### VCD optimization measurements
+
+Single scans on Linux with Python 3.12.16, using the same deterministic
+generator. The dense 100 MB and fabric 1 GB rows compare consecutive
+runs of the optimized code and the original at 1b3ae62. The other two
+baselines come from the earlier table above and may reflect different
+host load.
+
+| Profile | Size | Original seconds | Optimized seconds | Speedup |
+|---|---:|---:|---:|---:|
+| Dense | 100 MB | 15.199 | 8.241 | 1.84× |
+| Fabric | 100 MB | 0.320 | 0.200 | 1.60× |
+| Fabric | 1 GB | 3.191 | 1.764 | 1.81× |
+| Fabric | 10 GB | 35.287 | 21.722 | 1.62× |
+
+Every optimized scan detected the final-edge fault. Peak process RSS
+ranged from 10.875 to 11 MiB. The parser skips conversion of unselected
+vectors. The decoder processes fully enabled data as one word and keeps
+per-lane checks for partial masks.

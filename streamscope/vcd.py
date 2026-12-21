@@ -2,6 +2,8 @@
 import re
 from dataclasses import dataclass
 
+_VALID_BITS = re.compile("[01xz]+").fullmatch
+
 
 @dataclass
 class Port:
@@ -111,7 +113,14 @@ class VCD:
     def changes(self, wanted):
         now, delta = 0, {}
         for token in self.tokens:
-            if token.startswith("#"):
+            first = token[0]
+            if first in "01" and len(token) == 2:
+                code = token[1]
+                if code in wanted:
+                    width = self.widths[code]
+                    delta[code] = first if width == 1 else first.zfill(width)
+                continue
+            if first == "#":
                 stamp = int(token[1:])
                 if stamp < now:
                     raise ValueError("VCD timestamps went backwards")
@@ -133,7 +142,7 @@ class VCD:
                     code = next(self.tokens, None)
                     if not code:
                         raise ValueError("Missing VCD identifier")
-                    if kind != "b":
+                    if kind != "b" or code not in wanted:
                         continue
                     bits = token[1:].lower()
                 elif kind in "01xz":
@@ -142,7 +151,7 @@ class VCD:
                     raise ValueError(f"Bad VCD token {token[:40]}")
                 if code in wanted:
                     width = self.widths[code]
-                    if not bits or len(bits)>width or set(bits)-set("01xz"):
+                    if len(bits)>width or not _VALID_BITS(bits):
                         raise ValueError(f"Bad value for {code}")
                     delta[code] = bits.rjust(width, bits[0] if bits[0] in "xz" else "0")
         if delta:

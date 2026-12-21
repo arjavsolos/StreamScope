@@ -15,17 +15,24 @@ HINTS = {
 
 
 def value(bits):
+    if bits == "0":
+        return 0
+    if bits == "1":
+        return 1
     return None if "x" in bits or "z" in bits else int(bits, 2)
 
 
 def decode(port, state):
-    bits = {k: state.get(code, "x") for k, code in port.pins.items()}
-    fields = {k: value(b) for k,b in bits.items() if k != "tdata"}
+    fields = {k: value(state.get(code, "x")) for k, code in port.pins.items() if k != "tdata"}
     fields.setdefault("tkeep", (1 << (port.width//8))-1)
     fields.setdefault("tstrb", fields["tkeep"])
     fields.setdefault("tlast", 0)
     active = (fields["tkeep"] or 0) & (fields["tstrb"] or 0)
-    data = bits["tdata"].rjust(port.width, "x")
+    data = state.get(port.pins["tdata"], "x").rjust(port.width, "x")
+    # Disabled lanes can contain unknowns, so only decode a full word at once.
+    if active == (1 << (port.width//8))-1:
+        fields["tdata"] = value(data)
+        return fields
     lanes = [value(data[-8*(i+1):len(data)-8*i]) if active >> i & 1 else 0
              for i in range(port.width//8)]
     fields["tdata"] = None if None in lanes else sum(b << (8*i) for i,b in enumerate(lanes))
@@ -35,6 +42,8 @@ def decode(port, state):
 class Monitor:
     def __init__(self, port, limit, stall_limit, packet_size):
         self.port, self.limit = port, limit
+        self.controls = tuple(k for k in dict.fromkeys((*port.pins, "tstrb"))
+                              if k not in ("tready", "tdata", "tvalid"))
         self.stall_limit, self.packet_size = stall_limit, packet_size
         self.stats = dict.fromkeys("cycles beats bytes packets stalled longest idle unknown reset".split(), 0)
         self.coverage = dict.fromkeys(("idle","transfer","back_to_back","stall","stall_release","multi_stall"),0)
@@ -78,10 +87,11 @@ class Monitor:
         stats["cycles"] += 1
         f = decode(self.port, state)
         valid, ready = f["tvalid"], f["tready"]
-        row = dict(edge=edge, time=time, **f)
-        for event in self.pending:
-            event["window"].append(row)
-        self.pending = [e for e in self.pending if edge-e["edge"] < 4]
+        row = {"edge": edge, "time": time, **f}
+        if self.pending:
+            for event in self.pending:
+                event["window"].append(row)
+            self.pending = [e for e in self.pending if edge-e["edge"] < 4]
         if reset is None or valid is None or (valid and None in f.values()):
             stats["unknown"] += 1
             self.emit("unknown", "Uncertain reset or active signals. Checks interrupted.", row)
@@ -92,12 +102,12 @@ class Monitor:
             if not valid:
                 self.emit("withdrawn", "VALID dropped while a beat was pending.", row)
             else:
-                changed = [k for k in f if k not in ("tready","tdata") and f[k]!=old[k]]
+                changed = [k for k in self.controls if f[k]!=old[k]]
                 if changed:
                     self.emit("control", ", ".join(f"{k.upper()} {old[k]} → {f[k]}" for k in changed), row)
                 common = old["tkeep"] & f["tkeep"] & old["tstrb"] & f["tstrb"]
                 diff = old["tdata"] ^ f["tdata"]
-                lanes = [i for i in range(self.port.width//8) if common >> i & 1 and diff >> (8*i) & 255]
+                lanes = [i for i in range(self.port.width//8) if common >> i & 1 and diff >> (8*i) & 255] if diff else []
                 if lanes:
                     self.emit("payload", f"Enabled byte lanes {lanes} changed from "
                               f"{old['tdata']:#x} to {f['tdata']:#x}.", row)
@@ -221,16 +231,17 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             trackers.append(TransformTracker(src,dst,depth,rule))
         wanted = {code for p in selected for code in p.pins.values()} | {rst}
         edges = 0
+        observations = {}
         for edges,(time,state) in enumerate(v.edges(clk,wanted),1):
             bit = state.get(rst,"x")
             reset = False if rst is None else None if bit in "xz" else int(bit)==active
-            observations = {}
             for m in monitors:
                 wait = m.run
                 fields = m.step(edges,time,state,reset)
                 if writer:
                     writer.sample(m,edges,time,wait,fields)
-                observations[m.port.name] = fields
+                if trackers:
+                    observations[m.port.name] = fields
             if trace:
                 trace.step(edges)
             for tracker in trackers:
