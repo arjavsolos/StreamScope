@@ -1,5 +1,30 @@
 # StreamScope 0.3.0 | Waveform debugging and AXI4-Stream monitoring
 
+## Open the local workspace
+
+From the repository root with Python 3.10+ run
+
+```sh
+python -m streamscope app
+```
+
+The command starts a loopback server and opens your browser. Use
+`--no-open` to print the address instead. Try the fault demo or drop a
+trusted uncompressed VCD up to 100 MiB. Set the clock and reset before
+import if automatic discovery is ambiguous. Generic mode infers only
+ready, valid and data. Verify signal names before relying on the results.
+
+Switch between Diagnostics and Transactions. With multiple interfaces,
+add distinct stages in source-to-sink order and choose Compare path.
+Each comparison rescans the file. Choose ordered, same-width stages
+that preserve payloads. Use Save report to keep a standalone copy of
+the active tab. Reports can contain sensitive payloads.
+
+The app uses temporary disk storage for each scan and displays the first
+50,000 transfers and up to 30 diagnostic windows per interface. Use the
+CLI for FST, larger captures, custom maps or broader queries. Stop the
+server with Ctrl+C. Closing the browser alone leaves it running.
+
 ## Diagnose your first stalled transfer
 
 From this repository's root with Python 3.10 or newer, run

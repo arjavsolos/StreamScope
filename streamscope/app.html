@@ -1,0 +1,92 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StreamScope · Workspace</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6f9;color:#173447;font:15px/1.5 system-ui}
+header,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{background:#0d263a;color:white;padding:14px 4%}strong{font-size:21px;letter-spacing:-.5px}
+header span{margin-left:auto;color:#86e3cf}main{width:min(92%,1100px);margin:6vh auto}
+h1{letter-spacing:-1.2px;font-size:34px;margin:0}p{color:#526878}
+#drop{background:white;text-align:center;border:2px dashed #94afbf;border-radius:16px;padding:44px 12px;margin:24px 0}
+#drop.over{background:#d8faf2;border-color:#097965}
+svg{display:block;margin:auto}button,input,select{font:inherit;padding:8px 14px;border:1px solid #a1b5c2;border-radius:7px;background:white;color:#123345;max-width:100%}
+button,select{cursor:pointer}button:hover{background:#d9eeef}button.primary,button[aria-pressed=true]{background:#006d64;border-color:#006d64;color:white}
+button:disabled{opacity:.5}details{padding:14px;background:#fff;border-radius:10px}summary{cursor:pointer;font-weight:600}
+label{display:block;margin-top:12px}nav,#bar{padding:10px 3%;background:white}iframe{width:100%;height:calc(100vh - 200px);min-height:500px;border:0}
+#status{padding:7px 3%;overflow-wrap:anywhere}#status:empty{display:none}
+#path{overflow-wrap:anywhere}#download{margin-left:auto;color:#006d64}
+</style>
+<header><svg style="margin:0" width="38" height="28" viewBox="0 0 38 28"><path d="M0 20H8V6H18V20H28V6H38" fill="none" stroke="#68dbc6" stroke-width="4"/></svg><strong>StreamScope</strong><span>● Local workspace</span><button hidden id="reset">New capture</button></header>
+<div id="status" role="status"></div>
+<main id="home">
+<h1>Inspect a simulation</h1>
+<p>Find stalled transfers, compare payloads and trace a pipeline. Your waveform stays on this computer.</p>
+<div id="drop"><svg width="100" height="50" viewBox="0 0 100 50"><path stroke="#008577" stroke-width="3" fill="none" d="M0 14H20V3H55V14H80V3H100M0 42H34V30H64V42H90V30H100"/></svg>
+<h2>Drop a VCD waveform here</h2>
+<p>Uncompressed VCD up to 100 MiB · Use the CLI for larger or FST files</p>
+<input type="file" id="file" accept=".vcd" hidden><button class="primary" id="pick">Choose VCD</button> <button id="demo">Try fault demo</button></div>
+<details><summary>Signal settings</summary><div class="row">
+<label>Clock <input id="clock" placeholder="Auto or top.clk"></label>
+<label>Active-high reset <input id="rst" placeholder="Auto or top.rst"></label>
+<label><input type="checkbox" id="generic"> Generic ready/valid triplets only</label>
+</div><p>Generic mode infers data, valid and ready by name. Verify the mapping before drawing conclusions. Sidebands are omitted.</p></details>
+</main>
+<section hidden id="workspace">
+<div id="bar" class="row"><select aria-label="Pipeline stage" id="stage"></select><button id="add">Add stage</button><span id="path"></span><button id="clear">Clear</button><button class="primary" id="compare">Compare path</button></div>
+<nav id="tabs"><a id="download" download>Save report</a></nav>
+<iframe title="Analysis report" sandbox="allow-scripts" id="frame"></iframe></section>
+<script>
+const $=id=>document.getElementById(id);
+let source, stages=[], busy=false, url, current;
+function edit(){
+ if(current?.reports.Pipeline){
+  delete current.reports.Pipeline;
+  $('tabs').querySelectorAll('button').forEach(b=>{if(b.textContent==='Pipeline')b.remove()});
+  show(current,'Diagnostics');
+ }
+ path();
+}
+function path(){
+ $('path').textContent=stages.join(' → ');
+ $('compare').disabled=busy||stages.length<2;
+}
+function show(data,tab){
+ for(const b of $('tabs').querySelectorAll('button'))b.setAttribute('aria-pressed',b.textContent===tab);
+ $('frame').srcdoc=data.reports[tab];
+ if(url)URL.revokeObjectURL(url);
+ url=URL.createObjectURL(new Blob([data.reports[tab]],{type:'text/html'}));
+ $('download').href=url;$('download').download=tab+'.html';
+}
+async function analyze(file){
+ if(busy)return;
+ if(file&&(!/\.vcd$/i.test(file.name)||file.size>104857600)){
+ $('status').textContent='Choose an uncompressed .vcd file up to 100 MiB.';return}
+ busy=true;path();$('status').textContent='Analyzing locally…';
+ try{
+ const options=file?{clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,stages}:{demo:true};
+ const response=await fetch('/',{method:'POST',body:file||'',headers:{'X-Session':'TOKEN_HERE','X-Options':encodeURIComponent(JSON.stringify(options))}});
+ const data=await response.json();
+ if(!response.ok)throw Error(data.error);
+ current=data;source=file;
+ $('home').hidden=true;$('workspace').hidden=false;$('reset').hidden=false;
+ $('status').textContent=[file?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers'+(data.total>50000?' (table shows first 50,000)':'')].join(' · ');
+ $('stage').replaceChildren(...data.ports.map(n=>new Option(n,n)));
+ $('bar').style.display=data.ports.length>1?'flex':'none';
+ $('tabs').replaceChildren($('download'));
+ for(const name of Object.keys(data.reports)){
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>show(data,name);$('download').before(b)}
+ show(data,data.reports.Pipeline?'Pipeline':'Diagnostics');
+ }catch(e){$('status').textContent=e.message}
+ finally{busy=false;path();$('file').value=''}
+}
+$('add').onclick=()=>{if(!busy&&!stages.includes($('stage').value)){stages.push($('stage').value);edit()}};
+$('clear').onclick=()=>{if(!busy){stages=[];edit()}};
+$('compare').onclick=()=>analyze(source);
+$('pick').onclick=()=>$('file').click();
+$('file').onchange=e=>{if(e.target.files.length)analyze(e.target.files[0])};
+$('demo').onclick=()=>analyze(null);
+$('reset').onclick=()=>location.reload();
+$('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')};
+$('drop').ondragleave=()=>$('drop').classList.remove('over');
+$('drop').ondrop=e=>{e.preventDefault();$('drop').classList.remove('over');if(e.dataTransfer.files.length)analyze(e.dataTransfer.files[0])};
+</script></html>

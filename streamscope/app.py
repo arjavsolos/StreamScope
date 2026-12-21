@@ -1,0 +1,126 @@
+"""Single-user loopback workspace. Retain no uploaded files between requests."""
+import io
+import json
+import secrets
+import sqlite3
+import tempfile
+import webbrowser
+from contextlib import redirect_stdout
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from urllib.parse import unquote
+
+from . import transactions
+from .analyze import analyze
+from .examples import demo, write_vcd
+from .report import render
+
+LIMIT = 100 * 1024**2
+
+
+def inspect_wave(root, wave, options):
+    from .__main__ import main
+    db = root/"run.db"
+    stages = options.get("stages", [])
+    if not isinstance(stages, list) or not all(isinstance(s, str) for s in stages):
+        raise ValueError("Invalid stage names")
+    mapping = None
+    if options.get("generic"):
+        from .discovery import suggest
+        from .waveform import waveform
+        with waveform(wave) as trace:
+            mapping = suggest(trace)
+    with transactions.record(db) as writer:
+        result = analyze(wave, writer=writer, clock=options.get("clock") or None,
+                         reset_high=options.get("reset_high") or None,
+                         mapping=mapping, limit=30)
+        writer.db.executemany("INSERT INTO findings VALUES(?,?)",
+                              [(p["name"], json.dumps(p["counts"])) for p in result["streams"]])
+
+    ports = result["streams"]
+    total = sum(p["stats"]["beats"] for p in ports)
+    reports = {"Diagnostics": render(result)}
+    table = root/"transactions.html"
+    main(["transactions", str(db), "--limit", "50000", "--html", str(table)])
+    reports["Transactions"] = table.read_text(encoding="utf-8")
+    if stages:
+        target = root/"pipeline.html"
+        with redirect_stdout(io.StringIO()):
+            main(["pipeline", str(db), "--html", str(target), "--", *stages])
+        reports["Pipeline"] = target.read_text(encoding="utf-8")
+    return dict(reports=reports, ports=[p["name"] for p in ports], total=total,
+                edges=result["edges"], findings=sum(sum(p["counts"].values()) for p in ports))
+
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(30)
+
+    def allowed(self):
+        return self.headers.get("Host") == self.server.host and self.path == "/"
+
+    def reply(self, data, mime="application/json", status=200):
+        body = data.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime+"; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.send_error(404)
+        page = Path(__file__).with_name("app.html").read_text(encoding="utf-8")
+        self.reply(page.replace("TOKEN_HERE", self.server.token), "text/html")
+
+    def do_POST(self):
+        if not self.allowed() or self.headers.get("X-Session") != self.server.token:
+            return self.send_error(403)
+        try:
+            size = int(self.headers.get("Content-Length", "-1"))
+            options = json.loads(unquote(self.headers.get("X-Options", "{}")))
+            if not isinstance(options, dict) or not 0 <= size <= LIMIT:
+                raise ValueError("Choose a VCD up to 100 MiB")
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                wave = root/"input.vcd"
+                if options.get("demo"):
+                    write_vcd(wave, demo())
+                else:
+                    with wave.open("wb") as output:
+                        while size:
+                            chunk = self.rfile.read(min(size, 1048576))
+                            if not chunk:
+                                raise ValueError("Incomplete transfer")
+                            output.write(chunk)
+                            size -= len(chunk)
+                result = inspect_wave(root, wave, options)
+        except SystemExit:
+            return self.reply(json.dumps({"error":"Check that each stage has accepted transfers."}), status=400)
+        except (ValueError, OSError, EOFError, sqlite3.Error, TypeError, OverflowError) as exc:
+            return self.reply(json.dumps({"error":str(exc)}), status=400)
+        self.reply(json.dumps(result))
+
+
+def server():
+    http = HTTPServer(("127.0.0.1", 0), Handler)
+    http.host = "127.0.0.1:"+str(http.server_port)
+    http.token = secrets.token_hex(24)
+    return http
+
+
+def serve(no_open):
+    with server() as http:
+        url = "http://"+http.host+"/"
+        print("StreamScope", url, "· Ctrl+C to stop", flush=True)
+        if not no_open:
+            webbrowser.open(url)
+        try:
+            http.serve_forever()
+        except KeyboardInterrupt:
+            pass
+    return 0
