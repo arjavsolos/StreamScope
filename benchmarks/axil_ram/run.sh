@@ -16,7 +16,7 @@ echo "5a5ae8c10ab01d8ab3ed18418f4dadfa9c7cadb584ab14838a8d18ac4c3b5644  $src" | 
 for mode in raw clean early withdraw corrupt; do
     out=$dir/$mode
     mkdir -p "$out"
-    (cd "$out" && ../obj/Vbench "+$mode")
+    (cd "$out" && ../obj/Vbench "+$mode" >sim.log)
     rc=0
     python3 -m streamscope axil "$out/bus.vcd" --clock bench.clk --reset-n bench.reset_n \
         --interface bench.s_axil --strict --require-drained --fail-on-error --json "$out/result.json" >"$out/check.log" || rc=$?
@@ -44,6 +44,14 @@ for mode in ("raw", "clean", "early", "withdraw", "corrupt"):
         "corrupt":[("changed","r",tx[15]["response_edge"])]
     }[mode]
     actual = [(e["kind"],e["channel"],e["edge"]) for e in result["events"]]
+    lines = (Path("build/axil_ram")/mode/"sim.log").read_text().splitlines()
+    observed = [(ch, int(edge)) for line in lines if line.startswith("TIMING ")
+                for _, ch, edge in [line.split()]]
+    timing = [e for e in result["events"] if e["kind"] == "early_response"]
+    if observed != [(e["channel"], e["edge"]) for e in timing]:
+        raise SystemExit(f"{mode} disagrees with independent simulator monitor")
+    if any(e["reason"] != ("same_edge" if mode == "raw" else "no_prior_request") for e in timing):
+        raise SystemExit(f"{mode} incorrect timing classification")
     if actual != expected:
         raise SystemExit(f"{mode} unexpected events {actual[:3]}")
     print("PASS", mode, len(tx), "transactions,", len(actual), "expected findings")

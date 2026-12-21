@@ -420,3 +420,20 @@ one fault each on that observed bus. Expected findings are an unsolicited
 B response at edge 5, withdrawn RVALID at edge 100, or changed RDATA at
 edge 101. The script checks exit codes, event channels and edges, and
 every address and data word. The upstream source stays unchanged.
+
+### Interpret early AXI4-Lite responses
+
+Arm IHI 0022H section A3.3.1 describes request and response dependencies.
+The [ZipCPU AXI-Lite slave properties](https://github.com/ZipCPU/wb2axip/blob/2e8d3bc2d26ddc33d1881022a2a2b9d3f0c16b9b/bench/formal/faxil_slave.v#L672-L688)
+also check outstanding requests when BVALID or RVALID is asserted.
+
+For an early response, JSON records missing dependencies accepted on this
+edge in `accepted_now` and the rest in `unobserved`. The reason is
+`same_edge` if all missing dependencies handshake now, or `no_prior_request`
+if any remain unobserved. A response for an older outstanding transaction
+can legally coincide with the next request.
+
+The RAM benchmark now compares the channel and edge of every timing
+finding with a separate synchronous monitor in the testbench. That monitor
+only covers the benchmark's single-outstanding workload. The check validates
+the timing observation independently of VCD parsing. It is not a formal proof.

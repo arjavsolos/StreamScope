@@ -38,6 +38,32 @@ module bench;
         .s_axil_rdata(ram_rdata), .*
     );
 
+    // Independent synchronous check. This bench has at most one request
+    // in flight. Sample prior credits before the current handshakes update them.
+    int unsigned sample_edge;
+    bit aw_seen, w_seen, ar_seen;
+    always @(posedge clk) begin
+        sample_edge <= sample_edge + 1;
+        if (rst) begin
+            aw_seen <= 0;
+            w_seen <= 0;
+            ar_seen <= 0;
+        end else begin
+            if (s_axil_bvalid && !(aw_seen && w_seen))
+                $display("TIMING b %0d", sample_edge+1);
+            if (s_axil_rvalid && !ar_seen)
+                $display("TIMING r %0d", sample_edge+1);
+            if (s_axil_bvalid && s_axil_bready) begin
+                aw_seen <= 0;
+                w_seen <= 0;
+            end
+            if (s_axil_rvalid && s_axil_rready) ar_seen <= 0;
+            if (s_axil_awvalid && s_axil_awready) aw_seen <= 1;
+            if (s_axil_wvalid && s_axil_wready) w_seen <= 1;
+            if (s_axil_arvalid && s_axil_arready) ar_seen <= 1;
+        end
+    end
+
     initial #50000 $fatal(1,"Timeout");
     initial begin
         raw = $test$plusargs("raw");

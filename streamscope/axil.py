@@ -51,10 +51,10 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
         held, events, transactions, counts = {}, [], [], Counter()
         stats = dict(active=0, reads=0, writes=0, errors=0, peak_reads=0, peak_writes=0)
 
-        def issue(channel, kind):
+        def issue(channel, kind, **details):
             counts[kind] += 1
             if len(events) < limit:
-                events.append(dict(edge=edge, time=tick, channel=channel, kind=kind))
+                events.append(dict(edge=edge, time=tick, channel=channel, kind=kind, **details))
 
         def clear():
             held.clear()
@@ -103,8 +103,15 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
             for ch, required, kind in (("b", ("aw","w"), "writes"), ("r", ("ar",), "reads")):
                 if not fields[ch+"valid"]:
                     continue
-                if any(not queues[k] for k in required):
-                    issue(ch,"early_response")
+                missing = [k for k in required if not queues[k]]
+                if missing:
+                    same = [k for k in missing if k in accepted]
+                    absent = [k for k in missing if k not in accepted]
+                    reason = "no_prior_request" if absent else "same_edge"
+                    hint = (f"{ch.upper()}VALID requires earlier request handshakes. "
+                            "Check response enable timing and capture start.")
+                    issue(ch, "early_response", reason=reason, accepted_now=same,
+                          unobserved=absent, hint=hint)
                     continue
                 if ch not in accepted:
                     continue

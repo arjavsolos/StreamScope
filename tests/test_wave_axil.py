@@ -69,3 +69,19 @@ class Lite(unittest.TestCase):
         result = inspect(wave)
         self.assertFalse(result["counts"])
         self.assertEqual(result["transactions"][0]["wdata"],1)
+
+    def test_response_overlaps_next_request(self):
+        request = dict(awvalid=1,wvalid=1,arvalid=1)
+        response = dict(bvalid=1,rvalid=1)
+        result = inspect(self.trace(request, {**request, **response}, response))
+        self.assertEqual(result["counts"], {})
+        self.assertEqual([t["cycles"] for t in result["transactions"]], [1]*4)
+
+    def test_response_dependencies(self):
+        result = inspect(self.trace(dict(awvalid=1),
+                                    dict(wvalid=1,bvalid=1,bready=0,rvalid=1)))
+        write, read = result["events"]
+        self.assertEqual(write["reason"], "same_edge")
+        self.assertEqual(write["accepted_now"], ["w"])
+        self.assertEqual(read["reason"], "no_prior_request")
+        self.assertEqual(read["unobserved"], ["ar"])
