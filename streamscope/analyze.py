@@ -1,4 +1,5 @@
 """Single-clock stream diagnostics. Keep only bounded fault windows."""
+from math import isfinite
 from collections import Counter, deque
 from .waveform import waveform
 from .diagnosis import explain
@@ -41,6 +42,8 @@ class Monitor:
             self.coverage.update(last=0, stalled_last=0)
         if "tkeep" in port.pins:
             self.coverage.update(partial=0)
+        self.data_bytes = self.ready_idle = self.stall_runs = 0
+        self.longest_start = None
         self.totals = Counter()
         self.events = []
         self.history = deque(maxlen=4)
@@ -119,15 +122,21 @@ class Monitor:
         if self.held:
             stats["stalled"] += 1
             self.run += 1
-            stats["longest"] = max(stats["longest"], self.run)
+            if self.run == 1:
+                self.stall_runs += 1
+            if self.run > stats["longest"]:
+                stats["longest"] = self.run
+                self.longest_start = edge - self.run + 1
             if self.run == self.stall_limit:
                 self.emit("stall", f"READY low for {self.run} consecutive valid clocks.", row)
         else:
             self.run = 0
             if not valid:
                 stats["idle"] += 1
+                self.ready_idle += int(ready == 1)
             else:
                 stats["beats"] += 1
+                self.data_bytes += (f["tkeep"] & f["tstrb"]).bit_count()
                 stats["bytes"] += f["tkeep"].bit_count()
                 stats["packets"] += f["tlast"]
                 self.length += 1
@@ -138,13 +147,37 @@ class Monitor:
         self.history.append(row)
         return f if valid and ready else {}
 
-    def report(self):
-        return dict(name=self.port.name, width=self.port.width, stats=self.stats,
+    def report(self, clock_mhz=None):
+        s = self.stats
+        cycles = s["cycles"]
+        rate = self.data_bytes / cycles if cycles else None
+        offered = s["stalled"] + s["beats"]
+        perf = dict(data_bytes=self.data_bytes, data_bytes_per_cycle=rate,
+                    payload_capacity_used=rate / (self.port.width // 8) if cycles else None,
+                    payload_MB_s=rate * clock_mhz if cycles and clock_mhz else None,
+                    ready_without_valid=self.ready_idle, stall_runs=self.stall_runs,
+                    longest_stall_start=self.longest_start,
+                    blocked_fraction=s["stalled"] / offered if offered else None)
+        if not cycles or s["unknown"] == cycles:
+            hint = "No usable samples. Check clock, reset and signal visibility."
+        elif s["stalled"] > self.ready_idle:
+            hint = "More blocked offers than ready gaps. Inspect downstream capacity."
+        elif self.ready_idle > s["stalled"]:
+            hint = "More ready gaps than blocked offers. Check source pacing and expected idle time."
+        elif s["stalled"]:
+            hint = "Blocked offers and ready gaps are equally frequent. Inspect both ends."
+        else:
+            hint = "No blocked offers or ready gaps observed."
+        perf["hint"] = hint
+        return dict(name=self.port.name, width=self.port.width, stats=self.stats, performance=perf,
                     counts=dict(self.totals), coverage=self.coverage, events=self.events, pending=bool(self.held))
 
 
 def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
-            interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None, transforms=(), writer=None):
+            interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None, transforms=(), writer=None,
+            clock_mhz=None):
+    if clock_mhz is not None and (clock_mhz <= 0 or not isfinite(clock_mhz * 8192)):
+        raise ValueError("Provide a positive clock frequency in MHz within numeric range")
     if min(limit, stall_limit, packet_size) < 0:
         raise ValueError("Thresholds must be nonnegative")
     with waveform(path) as v:
@@ -209,4 +242,4 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             if problem:
                 problem["hint"] = explain(problem)
         return dict(scale=v.scale, edges=edges, clock=clock_name,
-                    reset=aliases, active_high=active, paths=paths, streams=[m.report() for m in monitors])
+                    reset=aliases, active_high=active, paths=paths, clock_mhz=clock_mhz, streams=[m.report(clock_mhz) for m in monitors])

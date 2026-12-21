@@ -49,6 +49,7 @@ def main(argv=None):
     run.add_argument("file", type=Path)
     run.add_argument("--auto-detect", action="store_true", help="Default behavior")
     run.add_argument("--clock")
+    run.add_argument("--clock-mhz", type=float, help="Assumed active clock rate for payload MB/s")
     run.add_argument("--db",type=Path)
     run.add_argument("--map", type=Path, help="JSON interface pin mappings instead of discovery")
     run.add_argument("--track", nargs=2, action="append", default=[], metavar=("SOURCE","SINK"))
@@ -142,7 +143,7 @@ def main(argv=None):
                 any(a.exists() and b.exists() and a.samefile(b) for i,a in enumerate(paths) for b in paths[i+1:])):
             raise ValueError("Use distinct input and output paths")
         with transactions.record(args.db) as writer:
-            report = analyze(args.file, writer=writer, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
+            report = analyze(args.file, writer=writer, clock_mhz=args.clock_mhz, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
                          reset_high=args.reset_high, no_reset=args.no_reset,
                          interfaces=args.interface, limit=args.limit, track=args.track, transforms=args.transform, depth=args.depth,
                          stall_limit=args.stall_limit, packet_size=args.packet_size)
@@ -160,6 +161,15 @@ def main(argv=None):
         for port in report["streams"]:
             s = port["stats"]
             print(port["name"], s["beats"], "beats,", s["stalled"], "stalls,", port["counts"])
+            perf = port["performance"]
+            rate = perf["data_bytes_per_cycle"]
+            if rate is not None:
+                speed = perf["payload_MB_s"]
+                print(f"  {rate:.3f} data bytes/cycle", "" if speed is None else f"· {speed:.2f} MB/s at {args.clock_mhz:g} MHz")
+            print(" ", perf["hint"], "Ready without VALID:", perf["ready_without_valid"])
+            if s["longest"]:
+                start = perf["longest_stall_start"]
+                print(f"  Longest stall: {s['longest']} cycles at edges {start}–{start+s['longest']-1}")
             for key in args.require:
                 if key not in port["coverage"]:
                     raise ValueError(f"Unsupported coverage bin {key} on {port['name']}")

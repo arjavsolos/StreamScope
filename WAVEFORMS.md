@@ -236,3 +236,23 @@ It omits idle cycles and raw waveform transitions. Use the edge and tick
 to locate the original samples. Peak latency covers the compared prefix.
 Add `--strict` to see recorded interface counts. A report is written even
 when comparison exits 1. Choose a fresh output filename for each run.
+
+### Measure throughput and backpressure
+
+Pass `--clock-mhz 125` to `analyze` to estimate decimal MB/s at an assumed
+125 MHz. Without a frequency, use data bytes per cycle. Select an interface
+in the HTML performance table to inspect its findings.
+
+- Data bytes count accepted lanes with both KEEP and STRB set. The existing
+  Bytes card counts KEEP alone, including position bytes.
+- Capacity used divides data bytes by bus bytes per beat times non-reset
+  cycles. Idle and unknown cycles remain in the denominator. Unknown
+  transfers contribute no measured bytes, so inspect the unknown count.
+- Blocked cycles have VALID high and READY low. Ready gaps have READY high
+  and VALID low. Both may be intentional. The table shows the earliest
+  longest stall on each interface, inclusive of both listed edges.
+- JSON `streams[].performance.blocked_fraction` divides blocked cycles by
+  blocked plus accepted cycles. It is null without observed offers.
+
+Compare related interfaces under the same workload. A stall can propagate
+through several stages. Counts alone cannot identify the component at fault.

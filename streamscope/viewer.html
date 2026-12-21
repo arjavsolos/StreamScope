@@ -26,6 +26,9 @@ tr.focus{background:#ffedcf}footer{color:#48616e;padding:18px 0}
 <header><nav><strong>StreamScope / Analyze</strong><span id="clock"></span></nav></header>
 <main><div class="row"><h1>Stream diagnostics</h1><select id="port" aria-label="Interface"></select></div>
 <div id="cards"></div>
+<details open><summary>Performance across interfaces</summary>
+<div style="overflow:auto"><table><thead><tr><th>Interface</th><th>Data B/cycle</th><th>Capacity used</th><th>Blocked cycles</th><th>Ready gaps</th><th>Longest stall edges</th><th id="speed">MB/s</th></tr></thead><tbody id="rates"></tbody></table></div>
+<p id="advice"></p></details>
 <details><summary id="covered"></summary><div id="bins" class="row"></div></details><div id="overview"></div>
 <div id="split"><aside><div class="row"><b>Events</b><select id="filter" aria-label="Event type"></select></div>
 <p id="status"></p><div id="events"></div></aside>
@@ -42,6 +45,18 @@ const titles={control:"Control changed",withdrawn:"VALID dropped",payload:"Data 
 const hex=v=>v==null?"?":"0x"+BigInt(v).toString(16).toUpperCase();
 label("clock",report.clock+" · "+report.edges+" edges · "+report.scale+" per tick");
 report.streams.forEach((s,i)=>get("port").add(new Option(s.name+" · "+s.width+" bits",i)));
+if(report.clock_mhz)label("speed","MB/s at "+report.clock_mhz+" MHz");
+report.streams.forEach((p,i)=>{
+ const f=p.performance,s=p.stats,r=get("rates").insertRow();
+ const b=node("button",p.name);
+ b.onclick=()=>{get("port").value=i;get("port").onchange()};
+ r.insertCell().append(b);
+ const start=f.longest_stall_start;
+ for(const value of [f.data_bytes_per_cycle?.toFixed(3)??"—",
+     f.payload_capacity_used==null?"—":(100*f.payload_capacity_used).toFixed(1)+"%",
+     s.stalled,f.ready_without_valid,start==null?"—":start+"–"+(start+s.longest-1),
+     f.payload_MB_s?.toFixed(2)??"—"])r.insertCell().textContent=value;
+});
 for(const path of report.paths){
   const card=node("article","");
   card.append(node("b",path.source+" → "+path.sink));
@@ -98,6 +113,7 @@ function focusEvent(e,button){
 }
 function refresh(){
   const p=report.streams[get("port").value],s=p.stats;
+  label("advice",p.name+" · "+p.performance.hint+" Ready gaps count READY high with VALID low. Idle time may be intentional.");
   const pct=v=>s.cycles?(100*v/s.cycles).toFixed(1)+"%":"—";
   get("cards").replaceChildren();
   for(const [k,v] of Object.entries({"Transfers":s.beats,"Bytes":s.bytes,"Utilization":pct(s.beats),"Stalled":pct(s.stalled),"Longest stall":s.longest,"Packets":s.packets,"Unknown":s.unknown})){
