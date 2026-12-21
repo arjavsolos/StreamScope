@@ -25,6 +25,18 @@ def main(argv=None):
     example.add_argument("file", type=Path)
     example.add_argument("--clean", action="store_true")
     example.add_argument("--trials", type=int, default=0, help="Use synthetic stall pairs")
+    waves = sub.add_parser("diff", help="Compare accepted transfers in two waveforms")
+    waves.add_argument("baseline", type=Path)
+    waves.add_argument("current", type=Path)
+    waves.add_argument("--interface", action="append", default=[])
+    waves.add_argument("--clock")
+    waves.add_argument("--map", type=Path)
+    reset = waves.add_mutually_exclusive_group()
+    reset.add_argument("--reset-high")
+    reset.add_argument("--reset-n")
+    reset.add_argument("--no-reset", action="store_true")
+    waves.add_argument("--json", action="store_true")
+    waves.add_argument("--strict-timing", action="store_true")
     diff = sub.add_parser("compare", help="Gate a comparable workload against a baseline")
     diff.add_argument("baseline", type=Path)
     diff.add_argument("current", type=Path)
@@ -83,6 +95,9 @@ def main(argv=None):
         if args.action == "transactions":
             transactions.search(args)
             return 0
+        if args.action == "diff":
+            from .diff import run
+            return run(args)
         if args.action == "compare":
             from .regression import compare
             issues = compare(args.baseline,args.current,args.allow_drop,args.allow_stall_growth)

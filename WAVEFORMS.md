@@ -273,3 +273,26 @@ JSON and HTML save the first `--limit` matches, while totals cover the run.
 Reset or an unknown active sample breaks that stage's stall. Nonoverlapping
 delays are missed and independent stalls can coincide. Use timing as an
 investigation lead. It does not prove causation or affect strict exit codes.
+
+### Compare two waveforms
+
+```sh
+python -m streamscope diff clean.vcd failing.vcd
+python -m streamscope diff clean.vcd failing.vcd --strict-timing --json
+```
+
+Use identical stimuli, clock domains, reset schedules, capture lengths and
+interface names. Clock, reset, pin map and repeated --interface selections
+apply to both files. The command uses temporary local SQLite storage for
+both runs. Allow space for their accepted transfers and indexes.
+
+Each interface is aligned by accepted beat number through the first
+mismatch. A missing or inserted beat can look like changed data. The
+first timing change in the matching prefix compares rising edge number
+and wait cycles. It does not measure end-to-end pipeline latency.
+
+Exit 1 flags changed transfers, added/missing/resized interfaces, increased
+finding counts by kind, lower payload bytes per cycle or longer peak stalls.
+Unknown samples and empty streams also fail as inconclusive. Timing changes
+alone fail only with --strict-timing. Exit 2 indicates invalid input.
+Use compare on JSON reports for configurable utilization and stall budgets.
