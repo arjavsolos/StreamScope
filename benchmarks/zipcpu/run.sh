@@ -17,7 +17,7 @@ echo "ed1fda9192563fd7fd7033b564e8cf47ad6cb63ba4f578ed2c302037d47a5389  $src" | 
 work=$(mktemp -d "$dir/run.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 python3 -m streamscope analyze "$dir/chain.vcd" --clock chain.clk --reset-high chain.rst \
-    --map benchmarks/zipcpu/pins.json --strict --db "$work/run.db" --html "$dir/report.html"
+    --map benchmarks/zipcpu/pins.json --pressure source middle sink --json "$dir/pressure.json" --strict --db "$work/run.db" --html "$dir/report.html"
 python3 -m streamscope pipeline "$work/run.db" source middle sink --strict --json >"$dir/links.json"
 cat "$dir/links.json"
 # The registered stage must be the only link to exceed a five-cycle budget.
@@ -28,6 +28,10 @@ python3 - "$dir" <<'PY'
 import json, sys
 from pathlib import Path
 root = Path(sys.argv[1])
+flow = json.loads((root/"pressure.json").read_text())["pressure"]
+if flow["matches"] != 64 or flow["source_starts"] != 64 or len(flow["starts"]) != 64 or any(
+        b-a != 1 or c-b != 1 for a,b,c in flow["starts"]):
+    raise SystemExit("Unexpected backpressure timing")
 links = json.loads((root/"links.json").read_text())["links"]
 if [(link["matched"], link["max_latency"]) for link in links] != [(512,5),(512,6)]:
     raise SystemExit(links)

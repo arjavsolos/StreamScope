@@ -48,6 +48,8 @@ def main(argv=None):
     run = sub.add_parser("analyze", help="Check sampled AXI4-Stream offers")
     run.add_argument("file", type=Path)
     run.add_argument("--auto-detect", action="store_true", help="Default behavior")
+    run.add_argument("--pressure", nargs="+", metavar="STAGE",
+                     help="Trace overlapping stalls in source-to-sink order")
     run.add_argument("--clock")
     run.add_argument("--clock-mhz", type=float, help="Assumed active clock rate for payload MB/s")
     run.add_argument("--db",type=Path)
@@ -143,7 +145,7 @@ def main(argv=None):
                 any(a.exists() and b.exists() and a.samefile(b) for i,a in enumerate(paths) for b in paths[i+1:])):
             raise ValueError("Use distinct input and output paths")
         with transactions.record(args.db) as writer:
-            report = analyze(args.file, writer=writer, clock_mhz=args.clock_mhz, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
+            report = analyze(args.file, writer=writer, pressure=args.pressure, clock_mhz=args.clock_mhz, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
                          reset_high=args.reset_high, no_reset=args.no_reset,
                          interfaces=args.interface, limit=args.limit, track=args.track, transforms=args.transform, depth=args.depth,
                          stall_limit=args.stall_limit, packet_size=args.packet_size)
@@ -180,6 +182,13 @@ def main(argv=None):
                 print(f"  @{e['time']} {e['kind']} — {e['detail']}")
                 print("   ", e["hint"])
             failed |= bool(port["counts"] or not s["cycles"])
+        if report["pressure"]:
+            flow = report["pressure"]
+            print("Overlapping stalls", flow["matches"], "of", flow["source_starts"],
+                  "source starts, simultaneous", flow["simultaneous"], "maximum lag", flow["max_lag"])
+            print("Observed timing only.", " → ".join(flow["stages"]))
+            for starts in flow["starts"][:5]:
+                print("  Start edges", *starts)
         for link in report["paths"]:
             print(link["source"], "→", link["sink"], link["matched"], link.get("unit","beats"), "matched,",
                   link["pending"], "pending, mean latency", link["mean_latency"], "clocks")

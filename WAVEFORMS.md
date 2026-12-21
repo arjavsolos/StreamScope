@@ -256,3 +256,20 @@ in the HTML performance table to inspect its findings.
 
 Compare related interfaces under the same workload. A stall can propagate
 through several stages. Counts alone cannot identify the component at fault.
+
+### Trace overlapping backpressure
+
+After running the ZipCPU benchmark, use
+
+```sh
+python -m streamscope analyze build/zip/chain.vcd --map benchmarks/zipcpu/pins.json --clock chain.clk --reset-high chain.rst --pressure source middle sink --html pressure.html
+```
+
+List distinct interfaces on one clock in data-flow order. At each source
+stall onset, every stage must be stalled, with starts ordered from sink
+back to source. Equal edges are allowed. The report counts fully simultaneous
+starts separately within matches. Lag measures source minus sink start edge.
+JSON and HTML save the first `--limit` matches, while totals cover the run.
+Reset or an unknown active sample breaks that stage's stall. Nonoverlapping
+delays are missed and independent stalls can coincide. Use timing as an
+investigation lead. It does not prove causation or affect strict exit codes.

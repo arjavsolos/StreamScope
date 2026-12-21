@@ -175,7 +175,7 @@ class Monitor:
 
 def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None, transforms=(), writer=None,
-            clock_mhz=None):
+            clock_mhz=None, pressure=()):
     if clock_mhz is not None and (clock_mhz <= 0 or not isfinite(clock_mhz * 8192)):
         raise ValueError("Provide a positive clock frequency in MHz within numeric range")
     if min(limit, stall_limit, packet_size) < 0:
@@ -199,6 +199,8 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         if packet_size and any("tlast" not in p.pins for p in selected):
             raise ValueError("Packet size requires TLAST")
         monitors = [Monitor(p,limit,stall_limit,packet_size) for p in selected]
+        from .pressure import Pressure
+        trace = Pressure(pressure, monitors, limit) if pressure else None
         trackers = []
         for src, dst in track:
             from .path import Tracker, ByteTracker
@@ -229,6 +231,8 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
                 if writer:
                     writer.sample(m,edges,time,wait,fields)
                 observations[m.port.name] = fields
+            if trace:
+                trace.step(edges)
             for tracker in trackers:
                 tracker.step(edges,reset,observations[tracker.source],observations[tracker.sink])
         if not edges:
@@ -242,4 +246,4 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             if problem:
                 problem["hint"] = explain(problem)
         return dict(scale=v.scale, edges=edges, clock=clock_name,
-                    reset=aliases, active_high=active, paths=paths, clock_mhz=clock_mhz, streams=[m.report(clock_mhz) for m in monitors])
+                    reset=aliases, active_high=active, paths=paths, pressure=trace.report() if trace else None, clock_mhz=clock_mhz, streams=[m.report(clock_mhz) for m in monitors])

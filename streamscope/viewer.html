@@ -57,6 +57,21 @@ report.streams.forEach((p,i)=>{
      s.stalled,f.ready_without_valid,start==null?"—":start+"–"+(start+s.longest-1),
      f.payload_MB_s?.toFixed(2)??"—"])r.insertCell().textContent=value;
 });
+if(report.pressure){
+  const f=report.pressure, card=node("article","");
+  card.append(node("h2","Backpressure timing · "+f.matches+" of "+f.source_starts+" source stall starts"));
+  card.append(node("p",f.simultaneous+" simultaneous · maximum lag "+(f.max_lag??"—")+" cycles. Overlap alone cannot establish cause."));
+  const box=node("div",""), table=node("table",""), head=table.insertRow();
+  box.style.overflow="auto";
+  for(const name of f.stages)head.append(node("th",name+" · start edge"));
+  head.append(node("th","Lag (cycles)"));
+  for(const starts of f.starts){
+    const row=table.insertRow();
+    for(const v of [...starts,starts[starts.length-1]-starts[0]])row.insertCell().textContent=v;
+  }
+  box.style.maxHeight="260px";
+  box.append(table);card.append(box);get("overview").append(card);
+}
 for(const path of report.paths){
   const card=node("article","");
   card.append(node("b",path.source+" → "+path.sink));
