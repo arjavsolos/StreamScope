@@ -33,7 +33,7 @@ label{display:block;margin-top:12px}nav,#bar{padding:10px 3%;background:white}if
 </main>
 <section hidden id="workspace">
 <div id="bar" class="row"><select aria-label="Pipeline stage" id="stage"></select><button id="add">Add stage</button><span id="path"></span><button id="clear">Clear</button><button class="primary" id="compare">Compare path</button></div>
-<nav id="tabs"><a id="download" download>Save report</a></nav>
+<nav id="tabs"><span id="range">Start edge <input id="start" type="number" min="1" value="1" style="width:100px"> <button id="load">Load window</button></span><a id="download" download>Save report</a></nav>
 <iframe title="Analysis report" sandbox="allow-scripts" id="frame"></iframe></section>
 <script>
 const $=id=>document.getElementById(id);
@@ -51,7 +51,7 @@ function path(){
  $('compare').disabled=busy||stages.length<2;
 }
 function show(data,tab){
- for(const b of $('tabs').querySelectorAll('button'))b.setAttribute('aria-pressed',b.textContent===tab);
+ for(const b of $('tabs').querySelectorAll(':scope > button'))b.setAttribute('aria-pressed',b.textContent===tab);
  $('frame').srcdoc=data.reports[tab];
  if(url)URL.revokeObjectURL(url);
  url=URL.createObjectURL(new Blob([data.reports[tab]],{type:'text/html'}));
@@ -63,7 +63,7 @@ async function analyze(file){
  $('status').textContent='Choose an uncompressed .vcd file up to 100 MiB.';return}
  busy=true;path();$('status').textContent='Analyzing locally…';
  try{
- const options=file?{clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,stages}:{demo:true};
+ const options=file?{clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,start:Number($('start').value),stages}:{demo:true};
  const response=await fetch('/',{method:'POST',body:file||'',headers:{'X-Session':'TOKEN_HERE','X-Options':encodeURIComponent(JSON.stringify(options))}});
  const data=await response.json();
  if(!response.ok)throw Error(data.error);
@@ -72,7 +72,7 @@ async function analyze(file){
  $('status').textContent=[file?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers'+(data.total>50000?' (table shows first 50,000)':'')].join(' · ');
  $('stage').replaceChildren(...data.ports.map(n=>new Option(n,n)));
  $('bar').style.display=data.ports.length>1?'flex':'none';
- $('tabs').replaceChildren($('download'));
+ $('tabs').replaceChildren($('range'),$('download'));$('range').hidden=!file;
  for(const name of Object.keys(data.reports)){
  const b=document.createElement('button');b.textContent=name;b.onclick=()=>show(data,name);$('download').before(b)}
  show(data,data.reports.Pipeline?'Pipeline':'Diagnostics');
@@ -81,6 +81,7 @@ async function analyze(file){
 }
 $('add').onclick=()=>{if(!busy&&!stages.includes($('stage').value)){stages.push($('stage').value);edit()}};
 $('clear').onclick=()=>{if(!busy){stages=[];edit()}};
+$('load').onclick=()=>analyze(source);
 $('compare').onclick=()=>analyze(source);
 $('pick').onclick=()=>$('file').click();
 $('file').onchange=e=>{if(e.target.files.length)analyze(e.target.files[0])};

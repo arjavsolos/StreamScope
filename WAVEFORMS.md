@@ -355,3 +355,20 @@ Every optimized scan detected the final-edge fault. Peak process RSS
 ranged from 10.875 to 11 MiB. The parser skips conversion of unselected
 vectors. The decoder processes fully enabled data as one word and keeps
 per-lane checks for partial masks.
+
+### Inspect sampled waveforms in the app
+
+Run `python -m streamscope app` and open Diagnostics. Choose signals from
+multiple detected interfaces. Click a cell to move cursor B, then Shift-click
+another cell to set A. The difference is in rising edges. Zoom changes the
+number of visible edges. Use the slider or arrow buttons to pan.
+
+This is a synchronous view of raw interface pins immediately before the
+rising edge. It includes disabled data lanes and omits transitions between
+samples. Only export a diagnostic report if those raw values can be shared.
+
+Selecting a saved finding moves B when the edge is in the current window.
+For later events, enter the suggested start edge and choose Load window.
+The app rescans the file with the same analysis settings. Reports retain
+one window of up to 2,048 edges, reduced for wide or numerous signals.
+Findings and metrics still cover the entire capture.

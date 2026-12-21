@@ -185,7 +185,7 @@ class Monitor:
 
 def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None, transforms=(), writer=None,
-            clock_mhz=None, pressure=()):
+            clock_mhz=None, pressure=(), wave_start=None):
     if clock_mhz is not None and (clock_mhz <= 0 or not isfinite(clock_mhz * 8192)):
         raise ValueError("Provide a positive clock frequency in MHz within numeric range")
     if min(limit, stall_limit, packet_size) < 0:
@@ -232,9 +232,21 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         wanted = {code for p in selected for code in p.pins.values()} | {rst}
         edges = 0
         observations = {}
+        window = None
+        if wave_start is not None:
+            if type(wave_start) is not int or wave_start < 1:
+                raise ValueError("Choose a positive starting edge")
+            pins = [(p.name, role, code) for p in selected for role, code in p.pins.items()]
+            # Bound exported signal history independently of capture length.
+            cost = sum(v.widths[code]+8 for _, _, code in pins)
+            capacity = max(1, min(2048, 4_000_000 // cost))
+            window = dict(start=wave_start, signals=[(n,k) for n,k,_ in pins], rows=[])
+
         for edges,(time,state) in enumerate(v.edges(clk,wanted),1):
             bit = state.get(rst,"x")
             reset = False if rst is None else None if bit in "xz" else int(bit)==active
+            if window and wave_start <= edges < wave_start + capacity:
+                window["rows"].append([time, reset, *(state.get(code, "x") for _,_,code in pins)])
             for m in monitors:
                 wait = m.run
                 fields = m.step(edges,time,state,reset)
@@ -256,5 +268,7 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             problem = path["first_problem"]
             if problem:
                 problem["hint"] = explain(problem)
+        if window and not window["rows"]:
+            raise ValueError(f"Capture ends at edge {edges}")
         return dict(scale=v.scale, edges=edges, clock=clock_name,
-                    reset=aliases, active_high=active, paths=paths, pressure=trace.report() if trace else None, clock_mhz=clock_mhz, streams=[m.report(clock_mhz) for m in monitors])
+                    reset=aliases, active_high=active, paths=paths, window=window, pressure=trace.report() if trace else None, clock_mhz=clock_mhz, streams=[m.report(clock_mhz) for m in monitors])

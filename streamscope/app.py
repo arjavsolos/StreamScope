@@ -33,7 +33,7 @@ def inspect_wave(root, wave, options):
     with transactions.record(db) as writer:
         result = analyze(wave, writer=writer, clock=options.get("clock") or None,
                          reset_high=options.get("reset_high") or None,
-                         mapping=mapping, limit=30)
+                         mapping=mapping, limit=30, wave_start=options.get("start", 1))
         writer.db.executemany("INSERT INTO findings VALUES(?,?)",
                               [(p["name"], json.dumps(p["counts"])) for p in result["streams"]])
 

@@ -22,6 +22,14 @@ td,th{text-align:left;padding:7px;border-bottom:1px solid #dee8ec;white-space:no
 tr.focus{background:#ffedcf}footer{color:#48616e;padding:18px 0}
 #overview{margin:16px 0}#status{margin:10px 0}
 @media(max-width:720px){#split{grid-template-columns:1fr}#events{max-height:132px}aside,article{padding:12px}}
+#wave{margin:15px 0}#seek{width:100%;accent-color:#007868}
+#pins{justify-content:start}#viewport{position:relative;overflow:auto;max-height:425px;background:#10283a;border-radius:9px}
+#grid{color:#daedf4;border-collapse:separate;border-spacing:0}
+#grid th{position:sticky;left:0;max-width:190px;overflow:hidden;text-overflow:ellipsis;background:#17394e}
+#grid td{cursor:pointer;text-align:center;min-width:44px;max-width:160px;overflow:hidden;text-overflow:ellipsis;border:1px solid #29485b}
+#grid td.high{border-top:3px solid #65efd2}#grid td.low{border-bottom:3px solid #65efd2}
+#grid .anchor{background:#225c75}#grid .cursor{background:#874518}
+#outside{color:#973f20}
 </style>
 <header><nav><strong>StreamScope / Analyze</strong><span id="clock"></span></nav></header>
 <main><div class="row"><h1>Stream diagnostics</h1><select id="port" aria-label="Interface"></select></div>
@@ -30,6 +38,17 @@ tr.focus{background:#ffedcf}footer{color:#48616e;padding:18px 0}
 <div style="overflow:auto"><table><thead><tr><th>Interface</th><th>Data B/cycle</th><th>Capacity used</th><th>Blocked cycles</th><th>Ready gaps</th><th>Longest stall edges</th><th id="speed">MB/s</th></tr></thead><tbody id="rates"></tbody></table></div>
 <p id="advice"></p></details>
 <details><summary id="covered"></summary><div id="bins" class="row"></div></details><div id="overview"></div>
+<article id="wave" hidden>
+<div class="row"><h2>Waveforms</h2><small id="extent"></small></div>
+<details><summary>Choose signals</summary><button id="alloff">Clear signals</button><div class="row" id="pins"></div></details>
+<div class="row"><span><button id="left" aria-label="Previous edge">←</button>
+<button id="right" aria-label="Next edge">→</button>
+<button id="plus">Zoom in</button> <button id="minus">Zoom out</button>
+<button id="mark">Set A here</button></span><b id="position"></b></div>
+<input type="range" id="seek" aria-label="Cursor B">
+<div id="viewport"><table id="grid"></table></div>
+<small>Click to move B. Shift-click to place A. Unknown bits appear as X or Z. Raw data includes masked lanes.</small>
+<div id="outside"></div></article>
 <div id="split"><aside><div class="row"><b>Events</b><select id="filter" aria-label="Event type"></select></div>
 <p id="status"></p><div id="events"></div></aside>
 <article><small id="marker"></small><h2 id="detail"></h2><div id="plot"></div>
@@ -89,7 +108,75 @@ for(const path of report.paths){
   }
   get("overview").append(card);
 }
+function waveViewer(w){
+ const end=w.start+w.rows.length-1;
+ let cursor=w.start, anchor=w.start, span=12;
+ const selected=new Set();
+ const inputs=w.signals.map(([port,key],i)=>{
+   const label=node("label",""), input=node("input","");
+   input.type="checkbox";
+   input.checked=selected.size<10&&["tvalid","tready","tdata","tlast"].includes(key);
+   if(input.checked)selected.add(i);
+   input.onchange=()=>{if(input.checked)selected.add(i);else selected.delete(i);paint()};
+   label.append(input,document.createTextNode(port+"."+key));get("pins").append(label);return input;
+ });
+ const val=b=>/[xz]/i.test(b)?b.toUpperCase():b.length===1?b:hex(BigInt("0b"+b));
+ function paint(){
+  const count=Math.min(span,w.rows.length);
+  const start=Math.max(w.start,Math.min(cursor-Math.floor(count/2),end-count+1));
+  const table=get("grid");table.replaceChildren();
+  const samples=w.rows.slice(start-w.start,start-w.start+count);
+  function line(name,values){
+   const row=table.insertRow();row.append(node("th",name));
+   values.forEach((v,j)=>{
+    const cell=row.insertCell(),edge=start+j;
+    cell.textContent=v;cell.title=name+" · edge "+edge+" · "+v;
+    if(v==="1"||v==="0"){
+      cell.classList.add(v==="1"?"high":"low");
+      if(j>0&&["1","0"].includes(values[j-1])&&v!==values[j-1])cell.style.borderLeft="2px solid #65efd2";
+    }
+    if(edge===anchor)cell.classList.add("anchor");
+    if(edge===cursor)cell.classList.add("cursor");
+    cell.onclick=e=>{if(e.shiftKey)anchor=edge;else cursor=edge;paint()};
+   });
+  }
+  line("Edge",samples.map((_,j)=>start+j));
+  line("Reset",samples.map(r=>r[1]==null?"X":String(+r[1])));
+  for(const i of selected)line(w.signals[i].join("."),samples.map(r=>val(r[i+2])));
+  get("seek").value=cursor;
+  const tick=w.rows[cursor-w.start][0];
+  label("position","A "+anchor+" · B "+cursor+" · Δ "+(cursor-anchor)+" cycles · B tick "+tick);
+  const cell=table.rows[0].querySelector(".cursor"), box=get("viewport");
+  box.scrollLeft=cell.offsetLeft-box.clientWidth/2;
+ }
+ const move=edge=>{cursor=Math.max(w.start,Math.min(end,edge));paint()};
+ get("seek").min=w.start;get("seek").max=end;
+ get("seek").oninput=e=>move(Number(e.target.value));
+ get("left").onclick=()=>move(cursor-1);get("right").onclick=()=>move(cursor+1);
+ get("mark").onclick=()=>{anchor=cursor;paint()};
+ get("plus").onclick=()=>{span=Math.max(3,span/2);paint()};
+ get("minus").onclick=()=>{span=Math.min(96,span*2);paint()};
+ get("alloff").onclick=()=>{selected.clear();inputs.forEach(i=>i.checked=false);paint()};
+ label("extent","Sampled edges "+w.start+"–"+end+" of "+report.edges+" · raw pins before each rising edge");
+ get("wave").hidden=false;paint();
+ return e=>{
+   if(e.edge<w.start||e.edge>end){
+    label("outside","Event outside this window. Load starting edge "+Math.max(1,e.edge-10)+" in the app.");
+    return;
+   }
+   label("outside","");
+   const port=report.streams[get("port").value].name;
+   w.signals.forEach(([name,key],i)=>{
+    if(name===port&&["tvalid","tready","tdata","tlast"].includes(key)){
+      selected.add(i);inputs[i].checked=true;
+    }
+   });
+   move(e.edge);
+ };
+}
+const jump=report.window?waveViewer(report.window):null;
 function focusEvent(e,button){
+  if(jump)jump(e);
   for(const b of get("events").children)b.setAttribute("aria-current",b===button);
   label("marker",titles[e.kind]+" · edge "+e.edge+" · tick "+e.time);
   label("detail",e.detail);label("hint",e.hint);
@@ -127,6 +214,7 @@ function focusEvent(e,button){
   get("plot").replaceChildren(svg);
 }
 function refresh(){
+  label("outside","");
   const p=report.streams[get("port").value],s=p.stats;
   label("advice",p.name+" · "+p.performance.hint+" Ready gaps count READY high with VALID low. Idle time may be intentional.");
   const pct=v=>s.cycles?(100*v/s.cycles).toFixed(1)+"%":"—";
