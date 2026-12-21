@@ -1,0 +1,71 @@
+import io
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from streamscope.axil import inspect
+from streamscope.__main__ import main
+
+
+class Lite(unittest.TestCase):
+    def trace(self, *rows):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name)/"wave.vcd"
+        widths = dict(awaddr=32,awprot=3,wdata=32,wstrb=4,bresp=2,araddr=32,rdata=32,rresp=2)
+        for channel in ("aw","w","ar","b","r"):
+            widths[channel+"valid"] = widths[channel+"ready"] = 1
+        with path.open("w") as f:
+            print("$scope module top $end $var wire 1 ! aclk $end $var wire 1 @ aresetn $end",file=f)
+            for key,n in widths.items():
+                print(f"$var wire {n} {key} s_axi_{key} $end",file=f)
+            print("$upscope $end $enddefinitions $end",file=f)
+            for i,row in enumerate(rows):
+                print(f"#{10*i} 0! {row.get('reset',1)}@",file=f)
+                for k in widths:
+                    v = row.get(k,int(k.endswith("ready")))
+                    print(f"b{v:b} {k}",file=f)
+                print(f"#{10*i+5} 1!",file=f)
+        return path
+
+    def test_fifo_and_independent_channels(self):
+        wave = self.trace(dict(wvalid=1,wstrb=15,wdata=17,arvalid=1,araddr=8),
+                          dict(wvalid=1,wstrb=15,wdata=22,awvalid=1,awaddr=4,arvalid=1,araddr=12),
+                          dict(awvalid=1,awaddr=16,rvalid=1,bvalid=1,bready=0),
+                          dict(rvalid=1,bvalid=1),dict(bvalid=1))
+        result = inspect(wave)
+        self.assertFalse(result["counts"])
+        self.assertEqual(result["stats"]["peak_reads"],2)
+        self.assertEqual([(t["awaddr"],t["wdata"],t["cycles"]) for t in result["transactions"]
+                          if t["channel"]=="b"],[(4,17,2),(16,22,2)])
+        self.assertEqual([t["araddr"] for t in result["transactions"] if "araddr" in t],[8,12])
+
+    def test_early_offer_and_holds(self):
+        r = inspect(self.trace(dict(awvalid=1,wvalid=1,bvalid=1,bready=0),
+                               dict(bvalid=1,bresp=2,arvalid=1,arready=0),
+                               dict(rvalid=1)))
+        self.assertEqual(r["counts"],dict(early_response=2,changed=1,withdrawn=1))
+        self.assertEqual(r["stats"]["errors"],1)
+
+    def test_reset_and_depth(self):
+        r = inspect(self.trace(dict(arvalid=1),dict(reset=0),dict(rvalid=1)))
+        self.assertEqual(r["counts"],{"early_response":1})
+        with self.assertRaises(ValueError):
+            inspect(self.trace(dict(awvalid=1),dict(awvalid=1)),depth=1)
+
+    def test_address_first_and_ci(self):
+        wave = self.trace(dict(awvalid=1),dict(wvalid=1),dict(bvalid=1,bresp=3))
+        with redirect_stdout(io.StringIO()) as out:
+            main(["list",str(wave)])
+            self.assertIn("top.s_axi AXI4-Lite",out.getvalue())
+            self.assertEqual(main(["axil",str(wave),"--strict","--require-drained"]),0)
+            self.assertEqual(main(["axil",str(wave),"--fail-on-error"]),1)
+            self.assertEqual(main(["axil",str(self.trace(dict(wvalid=1))),"--require-drained"]),1)
+
+    def test_disabled_write_lanes(self):
+        wave = self.trace(dict(awvalid=1,wvalid=1,wready=0,wstrb=1,wdata=0x1201),
+                          dict(wvalid=1,wstrb=1,wdata=0x3401),dict(bvalid=1))
+        result = inspect(wave)
+        self.assertFalse(result["counts"])
+        self.assertEqual(result["transactions"][0]["wdata"],1)

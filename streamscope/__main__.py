@@ -48,14 +48,20 @@ def main(argv=None):
     sva.add_argument("file", type=Path)
     sva.add_argument("--interface")
     sva.add_argument("--out", type=Path, required=True)
-    apb = sub.add_parser("apb", help="Inspect a single APB3 peripheral")
-    apb.add_argument("file",type=Path)
-    apb.add_argument("--interface")
-    apb.add_argument("--clock")
-    apb.add_argument("--reset-n")
-    apb.add_argument("--json",type=Path)
-    apb.add_argument("--limit",type=int,default=100)
-    apb.add_argument("--strict",action="store_true")
+    for command, description in (("apb","Inspect a single APB3 peripheral"),
+                                 ("axil","Check AXI4-Lite transfers")):
+        bus = sub.add_parser(command, help=description)
+        bus.add_argument("file",type=Path)
+        bus.add_argument("--interface")
+        bus.add_argument("--clock")
+        bus.add_argument("--reset-n")
+        bus.add_argument("--json",type=Path)
+        bus.add_argument("--limit",type=int,default=100)
+        bus.add_argument("--strict",action="store_true")
+        if command == "axil":
+            bus.add_argument("--depth", type=int, default=4096)
+            bus.add_argument("--require-drained", action="store_true")
+            bus.add_argument("--fail-on-error", action="store_true")
     listing = sub.add_parser("list", help="Discover stream names")
     listing.add_argument("file", type=Path)
     listing.add_argument("--suggest-map", type=Path, help="Write candidate generic ready/valid/data triplets")
@@ -115,10 +121,12 @@ def main(argv=None):
             with args.out.open("x",encoding="ascii") as output:
                 output.write(code)
             return 0
-        if args.action == "apb":
-            from .apb import inspect
+        if args.action in ("apb", "axil"):
+            from . import apb, axil
+            inspect = axil.inspect if args.action == "axil" else apb.inspect
+            extra = {"depth":args.depth} if args.action == "axil" else {}
             result = inspect(args.file, interface=args.interface, clock=args.clock,
-                             reset_n=args.reset_n, limit=args.limit)
+                             reset_n=args.reset_n, limit=args.limit, **extra)
             if args.json:
                 if args.json.resolve()==args.file.resolve():
                     raise ValueError("Use a separate output")
@@ -126,6 +134,14 @@ def main(argv=None):
             print(result["name"],result["stats"],result["counts"])
             for event in result["events"][:5]:
                 print(event)
+            if args.action == "axil":
+                print("Pending",result["pending"],"held",result["held"])
+                for tx in result["transactions"][:5]:
+                    print(tx)
+                if args.require_drained and (any(result["pending"].values()) or result["held"]):
+                    return 1
+                if args.fail_on_error and result["stats"]["errors"]:
+                    return 1
             return int(args.strict and bool(result["counts"] or not result["stats"]["active"]))
         if args.action == "demo":
             from .examples import demo, inject, write_vcd
@@ -150,6 +166,9 @@ def main(argv=None):
                 from .apb import buses
                 for name,pins in buses(v):
                     print(name,"APB",*pins)
+                from .axil import buses as lite_buses
+                for name,pins in lite_buses(v):
+                    print(name,"AXI4-Lite",*pins)
                 for p in v.ports():
                     print(p.name, p.width, "bits", *p.pins)
             return 0

@@ -372,3 +372,29 @@ For later events, enter the suggested start edge and choose Load window.
 The app rescans the file with the same analysis settings. Reports retain
 one window of up to 2,048 edges, reduced for wide or numerous signals.
 Findings and metrics still cover the entire capture.
+
+### Check an AXI4-Lite register bus
+
+```sh
+python -m streamscope list registers.vcd
+python -m streamscope axil registers.vcd --interface top.s_axi --clock top.aclk --reset-n top.aresetn --strict --require-drained --json lite.json
+```
+
+Start before the first request. Use a single clock and a complete 32- or
+64-bit Lite bus with all five channels sharing a prefix. PROT fields are
+optional. Discovery excludes common burst signals. This CLI check does
+not cover full AXI4 or prove protocol compliance.
+
+The monitor pairs accepted AW and W items in order, including data-first
+writes. Response VALID requires previously accepted requests. Early offers
+are counted per edge. For completed transactions, cycles run from the last
+required request handshake to the response handshake, including response
+backpressure. Disabled WSTRB lanes read as zero. Reset clears pending state.
+Unknown active samples interrupt tracking and can cause later unmatched
+responses. A partial capture can also produce unmatched responses.
+
+- `--strict` fails on findings or zero active samples.
+- `--fail-on-error` also lets CI reject completed SLVERR and DECERR responses.
+- `--require-drained` fails on held offers or queued requests at the end.
+- `--limit` caps saved transactions and events separately. `--depth`
+  bounds each request queue (default 4096). Overflow stops analysis.
