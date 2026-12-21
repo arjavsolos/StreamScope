@@ -31,7 +31,24 @@ def buses(wave):
             yield name,{k:next(iter(v)) for k,v in pins.items()}
 
 
-def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=4096):
+def beat_span(tx):
+    """Return the first and exclusive last byte addresses for the next beat."""
+    addr, size, index = tx["address"], tx["bytes_per_beat"], tx["received"]
+    if tx["burst"] == 1 and index:
+        addr = (addr//size + index)*size
+    elif tx["burst"] == 2:
+        span = size*tx["beats"]
+        addr = addr//span*span + (addr+index*size)%span
+    return addr, (addr//size+1)*size
+
+
+def lane_value(bits, lane):
+    end = len(bits)-8*lane
+    return value(bits[end-8:end])
+
+
+def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=4096,
+            readback=False):
     with waveform(path) as wave:
         choices = dict(buses(wave))
         if interface is None and len(choices)==1:
@@ -51,6 +68,10 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
         held, pending, counts = {}, Counter(), Counter()
         stats = dict(active=0, reads=0, writes=0, errors=0, peak_reads=0, peak_writes=0)
         txs, events = [], []
+        memory, inflight, ambiguous = {}, Counter(), set()
+        lanes = bits//8
+        if readback:
+            stats.update(checked_bytes=0, skipped_bytes=0)
 
         def issue(channel,kind,**details):
             counts[kind] += 1
@@ -58,6 +79,9 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                 events.append(dict(edge=edge,time=tick,channel=channel,kind=kind,**details))
 
         def clear():
+            memory.clear()
+            inflight.clear()
+            ambiguous.clear()
             aw.clear()
             data.clear()
             held.clear()
@@ -66,6 +90,8 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                 group.clear()
 
         wanted = {v for k,v in pins.items() if k not in ("wdata","rdata")} | {rst}
+        if readback:
+            wanted.update((pins["wdata"], pins["rdata"]))
         for edge,(tick,state) in enumerate(wave.edges(clk,wanted),1):
             if rst and state.get(rst)!="1":
                 if state.get(rst)!="0":
@@ -112,7 +138,28 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                 if f["resp"] >= 2:
                     stats["errors"] += 1
                     tx["errors"] += 1
+                if ch=="b" and readback:
+                    for addr, byte in tx.pop("_bytes", {}).items():
+                        inflight[addr] -= 1
+                        if not inflight[addr]:
+                            del inflight[addr]
+                            if f["resp"]==0 and byte is not None and addr not in ambiguous:
+                                memory[addr] = (byte, edge)
+                            ambiguous.discard(addr)
                 if ch=="r":
+                    if readback and tx["bytes_per_beat"]<=lanes:
+                        raw = state.get(pins["rdata"],"x").rjust(bits,"x")
+                        for addr in range(*beat_span(tx)):
+                            known = memory.get(addr)
+                            if f["resp"] or not known or known[1]>=tx["address_edge"]:
+                                stats["skipped_bytes"] += 1
+                                continue
+                            actual = lane_value(raw,addr%lanes)
+                            stats["checked_bytes"] += 1
+                            if actual != known[0]:
+                                issue("r","readback" if actual is not None else "unknown_read",
+                                      address=addr,id=f["id"],beat=tx["received"]+1,
+                                      expected=known[0],actual=actual,write_response_edge=known[1])
                     tx["received"] += 1
                     if bool(f["last"]) != (tx["received"]==tx["beats"]):
                         issue(ch,"rlast",id=f["id"],beat=tx["received"],expected=tx["beats"])
@@ -149,10 +196,29 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     aw.append(tx)
             # AXI4 write data has no ID. Pair it in address order even when W leads AW.
             if "w" in accepted:
-                data.append((edge,accepted["w"]["last"]))
+                raw = state.get(pins["wdata"],"x").rjust(bits,"x") if readback else None
+                data.append((edge,accepted["w"],raw))
             while data and aw:
-                when,last = data.popleft()
+                when,write,raw = data.popleft()
+                last = write["last"]
                 tx = aw[0]
+                start, end = beat_span(tx)
+                mask = ((1 << (end-start))-1) << (start%lanes)
+                if write["strb"] & ~mask:
+                    issue("w","wstrb",address=start,data_edge=when,allowed=mask,actual=write["strb"])
+                if readback and tx["bytes_per_beat"]<=lanes:
+                    changes = tx.setdefault("_bytes",{})
+                    for addr in range(start,end):
+                        if not write["strb"] >> (addr%lanes) & 1:
+                            continue
+                        if addr not in changes:
+                            memory.pop(addr,None)
+                            if inflight[addr]:
+                                ambiguous.add(addr)
+                            inflight[addr] += 1
+                        changes[addr] = lane_value(raw,addr%lanes)
+                        if changes[addr] is None:
+                            issue("w","unknown_write",address=addr,data_edge=when)
                 tx["received"] += 1
                 if bool(last)!=(tx["received"]==tx["beats"]):
                     issue("w","wlast",id=tx["id"],beat=tx["received"],expected=tx["beats"],data_edge=when)

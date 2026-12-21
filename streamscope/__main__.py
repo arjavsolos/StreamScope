@@ -59,6 +59,8 @@ def main(argv=None):
         bus.add_argument("--json",type=Path)
         bus.add_argument("--limit",type=int,default=100)
         bus.add_argument("--strict",action="store_true")
+        if command == "axi4":
+            bus.add_argument("--readback", action="store_true", help="Compare reads with observed RAM writes")
         if command != "apb":
             bus.add_argument("--depth", type=int, default=4096)
             bus.add_argument("--require-drained", action="store_true")
@@ -126,6 +128,8 @@ def main(argv=None):
             from . import apb, axil, axi4
             inspect = {"apb":apb, "axil":axil, "axi4":axi4}[args.action].inspect
             extra = {"depth":args.depth} if args.action != "apb" else {}
+            if args.action == "axi4":
+                extra["readback"] = args.readback
             result = inspect(args.file, interface=args.interface, clock=args.clock,
                              reset_n=args.reset_n, limit=args.limit, **extra)
             if args.json:

@@ -87,3 +87,30 @@ class MemoryBus(unittest.TestCase):
                           dict(rvalid=1),dict(rvalid=1),dict(rvalid=1),dict(rvalid=1,rlast=1),
                           dict(arvalid=1,araddr=4088,arlen=1),dict(rvalid=1),dict(rvalid=1,rlast=1))
         self.assertFalse(inspect(wave)["counts"])
+
+    def test_partial_write_and_strobes(self):
+        def write(data,mask):
+            return dict(awvalid=1,wvalid=1,wdata=data,wstrb=mask,wlast=1)
+        ack = dict(bvalid=1)
+        wave = self.trace(write(0x11223344,15),ack,write(0xab00,2),ack,
+                          dict(arvalid=1),dict(rvalid=1,rdata=0x1122ab44,rlast=1))
+        r = inspect(wave,readback=True)
+        self.assertFalse(r["counts"])
+        self.assertEqual(r["stats"]["checked_bytes"],4)
+        for strobe in (2,3):
+            wave = self.trace(dict(write(0,strobe),awaddr=1,awsize=1),ack)
+            self.assertEqual(inspect(wave)["counts"],{} if strobe==2 else {"wstrb":1})
+
+    def test_wrap_addresses(self):
+        from streamscope.axi4 import beat_span
+        for burst,base,expected in [(0,3,[3]*4),(1,3,[3,4,8,12]),(2,12,[12,0,4,8])]:
+            tx = dict(address=base,bytes_per_beat=4,beats=4,burst=burst)
+            self.assertEqual([beat_span(dict(tx,received=i))[0] for i in range(4)],expected)
+
+    def test_skip_ambiguous_writes(self):
+        w = dict(awvalid=1,wvalid=1,wlast=1,wstrb=15)
+        wave = self.trace(w,dict(w,awid=1),dict(bvalid=1,bid=1),dict(bvalid=1),
+                          dict(arvalid=1),dict(rvalid=1,rlast=1,rdata=1))
+        r = inspect(wave,readback=True)
+        self.assertFalse(r["counts"])
+        self.assertEqual(r["stats"]["skipped_bytes"],4)

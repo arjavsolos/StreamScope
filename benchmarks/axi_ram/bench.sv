@@ -18,10 +18,12 @@ module bench;
     wire [3:0] s_axi_bid, s_axi_rid;
     wire [1:0] s_axi_bresp, s_axi_rresp;
     bit [31:0] s_axi_wdata;
-    wire [31:0] s_axi_rdata;
+    wire [31:0] ram_data;
+    bit corrupt;
+    wire [31:0] s_axi_rdata = ram_data ^ (corrupt ? 32'h00010000 : 0);
     wire [3:0] s_axi_wstrb = 15;
 
-    axi_ram #(.ADDR_WIDTH(16), .ID_WIDTH(4)) dut (.*);
+    axi_ram #(.ADDR_WIDTH(16), .ID_WIDTH(4)) dut (.s_axi_rdata(ram_data), .*);
 
     function automatic int length(input int n);
         return 1 << (n%9);
@@ -65,15 +67,17 @@ module bench;
         @(negedge clk);
         s_axi_arvalid = 0;
         for (int j=0; j<length(n); j++) begin
+            corrupt = $test$plusargs("corrupt") && n==8 && j==42;
             if (j%7==0) repeat (2) @(negedge clk);
             s_axi_rready = 1;
             do @(posedge clk); while (!s_axi_rvalid);
             if (s_axi_rid !== s_axi_arid || s_axi_rresp !== 0 ||
                 s_axi_rlast !== (j==length(n)-1) ||
-                s_axi_rdata !== (32'hb0000000+n*256+j))
+                ram_data !== (32'hb0000000+n*256+j))
                 $fatal(1,"Readback burst %0d beat %0d",n,j);
             @(negedge clk);
             s_axi_rready = 0;
+            corrupt = 0;
         end
     endtask
 

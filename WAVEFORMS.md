@@ -448,7 +448,7 @@ python -m streamscope axi4 memory.vcd --interface tb.m_axi --clock tb.aclk --res
 Use one complete, single-clock AXI4 interface with conventional AW, W,
 B, AR and R names, explicit IDs, LEN, SIZE, BURST, LAST, STRB and RESP.
 Start before any requests. This CLI reconstructs burst metadata. It does
-not check data contents, data stability, strobe legality, optional
+not check stalled data stability, optional
 sidebands or exclusive access semantics.
 
 - Reads use a FIFO per ID, so different IDs can interleave. Write beats
@@ -485,3 +485,27 @@ Expect one boundary finding on AW and another on AR even if readback
 succeeds. This exercises a driver violation, not a RAM defect. See
 build/axi_ram/{clean,cross}/result.json. The workload has at most one
 outstanding burst per direction. It does not validate interleaved reads.
+
+### Check RAM data integrity
+
+```sh
+python -m streamscope axi4 memory.vcd --interface tb.m_axi --readback --strict --require-drained
+```
+
+The checker derives allowed WSTRB lanes for each FIXED, INCR or WRAP
+beat, including an unaligned first transfer. Enabled lanes outside that
+mask are findings. Partial and all-zero strobes are permitted.
+
+Use optional readback only on ordinary RAM with one observed writer and
+no hidden updates, aliases or register side effects. It stores enabled
+bytes from successful OKAY writes and compares them on successful reads
+whose addresses were accepted after the write response. Reset and unknown
+metadata clear the model. Unknown history, overlapping pending writes to
+the same byte and failed responses can leave bytes unverified. Inspect
+checked_bytes and skipped_bytes before interpreting a pass. Memory use
+grows with distinct written bytes. This is a sparse simulation scoreboard,
+not a cache coherence or exclusive access model.
+
+The RAM benchmark also runs a corrupt case. The bench flips one observed
+bit at beat 43 of burst index 8 while checking the original RAM output
+separately. Expect one readback mismatch at byte address 0x20AA.

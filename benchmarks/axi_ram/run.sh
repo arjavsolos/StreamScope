@@ -13,20 +13,20 @@ if [ ! -f "$src" ]; then
 fi
 echo "2eb669f3cd1fd912a74c024df3bea5765a3599eead1a007c63f19b6b185d55c4  $src" | sha256sum -c -
 "$v" --binary --timing --trace -Wno-WIDTH -Wno-CASEINCOMPLETE -j 3 --Mdir "$dir/obj" --top-module bench benchmarks/axi_ram/bench.sv "$src" >"$dir/build.log"
-for mode in clean cross; do
+for mode in clean cross corrupt; do
     out=$dir/$mode
     mkdir -p "$out"
     (cd "$out" && ../obj/Vbench "+$mode" >sim.log)
     rc=0
     python3 -m streamscope axi4 "$out/bus.vcd" --clock bench.clk --reset-n bench.reset_n \
-        --interface bench.s_axi --strict --require-drained --fail-on-error --json "$out/result.json" >"$out/check.log" || rc=$?
+        --interface bench.s_axi --strict --readback --require-drained --fail-on-error --json "$out/result.json" >"$out/check.log" || rc=$?
     if [ "$mode" = clean ]; then test "$rc" = 0; else test "$rc" = 1; fi
 done
 python3 - <<'PY'
 import json
 from pathlib import Path
 
-for mode in ("clean","cross"):
+for mode in ("clean","cross","corrupt"):
     report = json.loads((Path("build/axi_ram")/mode/"result.json").read_text())
     expected = []
     intervals = {}
@@ -45,6 +45,13 @@ for mode in ("clean","cross"):
                 expected.append((channel,t["address_edge"],"boundary_4k"))
     if not any(max(a,b)<min(c,d) for a,c in intervals["aw"] for b,d in intervals["ar"]):
         raise SystemExit("Missing read/write overlap")
+    if report["stats"]["checked_bytes"]!=4088 or report["stats"]["skipped_bytes"]:
+        raise SystemExit("Incomplete readback coverage")
+    if mode=="corrupt":
+        event, = report["events"]
+        if (event["address"],event["beat"],event["expected"],event["actual"])!=(8362,43,0,1):
+            raise SystemExit(f"Wrong readback diagnosis {event}")
+        expected.append(("r",event["edge"],"readback"))
     actual = [(e["channel"],e["edge"],e["kind"]) for e in report["events"]]
     if actual!=expected or any(report["pending"].values()) or report["held"]:
         raise SystemExit(f"Unexpected outcome {report['counts']}")
