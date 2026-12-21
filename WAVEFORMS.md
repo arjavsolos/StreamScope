@@ -398,3 +398,25 @@ responses. A partial capture can also produce unmatched responses.
 - `--require-drained` fails on held offers or queued requests at the end.
 - `--limit` caps saved transactions and events separately. `--depth`
   bounds each request queue (default 4096). Overflow stops analysis.
+
+### Reproduce AXI4-Lite RAM timing
+
+Run `bash benchmarks/axil_ram/run.sh` with Python, Verilator, curl and
+sha256sum. It verifies a [pinned verilog-axi RAM](https://github.com/alexforencich/verilog-axi/blob/516bd5dadc3365b7f9e225d2af8fe0b8d804fe53/rtl/axil_ram.v).
+Inspect the VCD, JSON and CLI log under build/axil_ram for each case.
+Each simulation checks 32 writes and 32 reads against the RAM directly.
+The driver alternates address-first and data-first offers. The RAM
+accepts the channels together. This exercise has one request in flight.
+
+In raw mode the first BVALID coincides with AW and W acceptance at edge 9.
+The first RVALID coincides with AR acceptance at edge 14. StreamScope
+requires an earlier request handshake, so strict mode reports 64 findings
+despite correct readback. This records a checker observation on this
+configuration, not an independently adjudicated upstream defect.
+
+In clean mode the testbench delays visibility of each response until
+after acceptance while READY remains low. The other three modes inject
+one fault each on that observed bus. Expected findings are an unsolicited
+B response at edge 5, withdrawn RVALID at edge 100, or changed RDATA at
+edge 101. The script checks exit codes, event channels and edges, and
+every address and data word. The upstream source stays unchanged.
