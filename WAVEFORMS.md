@@ -437,3 +437,34 @@ The RAM benchmark now compares the channel and edge of every timing
 finding with a separate synchronous monitor in the testbench. That monitor
 only covers the benchmark's single-outstanding workload. The check validates
 the timing observation independently of VCD parsing. It is not a formal proof.
+
+### Reconstruct AXI4 memory-mapped bursts
+
+```sh
+python -m streamscope list memory.vcd
+python -m streamscope axi4 memory.vcd --interface tb.m_axi --clock tb.aclk --reset-n tb.aresetn --strict --require-drained --json bursts.json
+```
+
+Use one complete, single-clock AXI4 interface with conventional AW, W,
+B, AR and R names, explicit IDs, LEN, SIZE, BURST, LAST, STRB and RESP.
+Start before any requests. This CLI reconstructs burst metadata. It does
+not check data contents, data stability, strobe legality, optional
+sidebands or exclusive access semantics.
+
+- Reads use a FIFO per ID, so different IDs can interleave. Write beats
+  pair in AW order even when data arrives first. B responses match
+  completed write bursts by ID. The monitor assumes FIFO completion
+  within an ID. Same-ID swaps with identical observable metadata cannot
+  be distinguished.
+- Transactions record the address, ID, declared and received lengths,
+  bytes per beat, burst encoding, error count and address-to-completion
+  cycles. Burst codes 0, 1 and 2 mean FIXED, INCR and WRAP.
+- Checks cover control holds, premature or unmatched responses, LAST
+  position, transfer size, FIXED length, WRAP length and alignment,
+  reserved burst encoding and INCR crossings of 4 KiB. After a malformed
+  LAST, observed boundaries drive recovery. Later findings can cascade.
+- Reset and unknown active metadata flush tracking. Use --strict for
+  findings, --require-drained for truncated requests or held offers,
+  and --fail-on-error for matched SLVERR or DECERR beats. The depth
+  budget applies separately to outstanding reads, writes and unpaired
+  W beats. The limit caps saved transactions and findings separately.

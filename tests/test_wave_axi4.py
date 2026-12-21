@@ -1,0 +1,89 @@
+import tempfile
+import unittest
+from pathlib import Path
+from contextlib import redirect_stdout
+import io
+
+from streamscope.axi4 import inspect
+from streamscope.__main__ import main
+
+
+class MemoryBus(unittest.TestCase):
+    def trace(self,*rows):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name)/"bus.vcd"
+        widths = dict(wdata=32,rdata=32,wstrb=4,wlast=1,rlast=1,bresp=2,rresp=2)
+        for ch in ("aw","ar","w","r","b"):
+            widths[ch+"valid"] = widths[ch+"ready"] = 1
+            if ch!="w":
+                widths[ch+"id"] = 4
+            if ch.startswith("a"):
+                for key,width in dict(addr=32,len=8,burst=2,size=3).items():
+                    widths[ch+key] = width
+        with path.open("w") as f:
+            print("$scope module tb $end $var wire 1 ! aclk $end $var wire 1 @ aresetn $end",file=f)
+            for k,n in widths.items():
+                print(f"$var wire {n} {k} m_axi_{k} $end",file=f)
+            print("$upscope $end $enddefinitions $end",file=f)
+            for i,row in enumerate(rows):
+                print(f"#{10*i} 0! {row.get('rst_n',1)}@",file=f)
+                for k in widths:
+                    default = 2 if k.endswith("size") else int(k.endswith(("ready","burst")))
+                    print(f"b{row.get(k,default):b} {k}",file=f)
+                print(f"#{10*i+5} 1!",file=f)
+        return path
+
+    def test_interleaving_and_repeated_ids(self):
+        wave = self.trace(dict(arvalid=1,arid=1,arlen=1,araddr=8),
+                          dict(arvalid=1,arid=2,araddr=16,rvalid=1,rid=1),
+                          dict(arvalid=1,arid=1,araddr=24,rvalid=1,rid=2,rlast=1),
+                          dict(rvalid=1,rid=1,rlast=1),dict(rvalid=1,rid=1,rlast=1))
+        r = inspect(wave)
+        self.assertFalse(r["counts"])
+        self.assertEqual([t["address"] for t in r["transactions"]],[16,8,24])
+        self.assertEqual(r["stats"]["peak_reads"],2)
+        with redirect_stdout(io.StringIO()) as out:
+            main(["list",str(wave)])
+            self.assertIn("tb.m_axi AXI4",out.getvalue())
+            self.assertEqual(main(["axi4",str(wave),"--strict","--require-drained"]),0)
+
+    def test_data_before_address(self):
+        r = inspect(self.trace(dict(wvalid=1),dict(wvalid=1,wlast=1),
+            dict(awvalid=1,awid=3,awlen=1),dict(awvalid=1,awid=2,wvalid=1,wlast=1),
+            dict(bvalid=1,bid=2),dict(bvalid=1,bid=3)))
+        self.assertFalse(r["counts"])
+        self.assertEqual([t["received"] for t in r["transactions"]],[1,2])
+        self.assertEqual(r["stats"]["peak_writes"],2)
+
+    def test_faults(self):
+        wave = self.trace(dict(awvalid=1,awlen=1,awaddr=4092,wvalid=1,wlast=1),
+                          dict(bvalid=1,bid=3,arvalid=1,arburst=2,arlen=2),
+                          dict(rvalid=1,rlast=1,bvalid=1,bresp=2))
+        r = inspect(wave)
+        self.assertEqual(r["counts"],dict(boundary_4k=1,wlast=1,unexpected_response=1,
+                                          invalid_burst=1,rlast=1))
+        self.assertEqual(r["stats"]["errors"],1)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["axi4",str(wave),"--strict"]),1)
+
+    def test_reset_and_limit(self):
+        address = dict(arvalid=1,araddr=4093)
+        wave = self.trace(address,address,dict(rst_n=0),dict(rvalid=1,rlast=1))
+        self.assertEqual(inspect(wave)["counts"],{"unexpected_response":1})
+        with self.assertRaises(ValueError):
+            inspect(wave,depth=1)
+
+    def test_hold_and_truncation(self):
+        wave = self.trace(dict(awvalid=1,awready=0,awid=2),
+                          dict(awvalid=1,awid=3,wvalid=1,wlast=1),
+                          dict(bvalid=1,bid=3,bready=0),dict())
+        self.assertEqual(inspect(wave)["counts"],{"changed":1,"withdrawn":1})
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["axi4",str(wave),"--require-drained"]),1)
+
+    def test_legal_wrap_and_boundary(self):
+        wave = self.trace(dict(arvalid=1,araddr=4092,arburst=2,arlen=3),
+                          dict(rvalid=1),dict(rvalid=1),dict(rvalid=1),dict(rvalid=1,rlast=1),
+                          dict(arvalid=1,araddr=4088,arlen=1),dict(rvalid=1),dict(rvalid=1,rlast=1))
+        self.assertFalse(inspect(wave)["counts"])

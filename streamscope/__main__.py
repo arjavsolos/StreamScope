@@ -49,7 +49,8 @@ def main(argv=None):
     sva.add_argument("--interface")
     sva.add_argument("--out", type=Path, required=True)
     for command, description in (("apb","Inspect a single APB3 peripheral"),
-                                 ("axil","Check AXI4-Lite transfers")):
+                                 ("axil","Check AXI4-Lite transfers"),
+                                 ("axi4","Reconstruct AXI4 bursts by ID")):
         bus = sub.add_parser(command, help=description)
         bus.add_argument("file",type=Path)
         bus.add_argument("--interface")
@@ -58,7 +59,7 @@ def main(argv=None):
         bus.add_argument("--json",type=Path)
         bus.add_argument("--limit",type=int,default=100)
         bus.add_argument("--strict",action="store_true")
-        if command == "axil":
+        if command != "apb":
             bus.add_argument("--depth", type=int, default=4096)
             bus.add_argument("--require-drained", action="store_true")
             bus.add_argument("--fail-on-error", action="store_true")
@@ -121,10 +122,10 @@ def main(argv=None):
             with args.out.open("x",encoding="ascii") as output:
                 output.write(code)
             return 0
-        if args.action in ("apb", "axil"):
-            from . import apb, axil
-            inspect = axil.inspect if args.action == "axil" else apb.inspect
-            extra = {"depth":args.depth} if args.action == "axil" else {}
+        if args.action in ("apb", "axil", "axi4"):
+            from . import apb, axil, axi4
+            inspect = {"apb":apb, "axil":axil, "axi4":axi4}[args.action].inspect
+            extra = {"depth":args.depth} if args.action != "apb" else {}
             result = inspect(args.file, interface=args.interface, clock=args.clock,
                              reset_n=args.reset_n, limit=args.limit, **extra)
             if args.json:
@@ -134,7 +135,7 @@ def main(argv=None):
             print(result["name"],result["stats"],result["counts"])
             for event in result["events"][:5]:
                 print(event)
-            if args.action == "axil":
+            if args.action != "apb":
                 print("Pending",result["pending"],"held",result["held"])
                 for tx in result["transactions"][:5]:
                     print(tx)
@@ -166,6 +167,9 @@ def main(argv=None):
                 from .apb import buses
                 for name,pins in buses(v):
                     print(name,"APB",*pins)
+                from .axi4 import buses as memory_buses
+                for name,pins in memory_buses(v):
+                    print(name,"AXI4",*pins)
                 from .axil import buses as lite_buses
                 for name,pins in lite_buses(v):
                     print(name,"AXI4-Lite",*pins)
