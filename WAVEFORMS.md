@@ -296,3 +296,42 @@ finding counts by kind, lower payload bytes per cycle or longer peak stalls.
 Unknown samples and empty streams also fail as inconclusive. Timing changes
 alone fail only with --strict-timing. Exit 2 indicates invalid input.
 Use compare on JSON reports for configurable utilization and stall budgets.
+
+### Benchmark large VCD captures
+
+Run each command separately from the repository root. The temporary
+directory must have room for one uncompressed capture plus 100 MB.
+Use `--directory .` to put temporary storage on the current volume.
+
+```sh
+python -m streamscope.scale --mb 100
+python -m streamscope.scale --mb 100 --fabric
+python -m streamscope.scale --mb 1000 --fabric
+python -m streamscope.scale --mb 10000 --fabric
+```
+
+Both profiles drive one 32-bit stream with one stalled cycle per transfer.
+The final transfer changes a held byte. Each run checks the edge, transfer,
+stall and byte counts, plus exactly one payload finding at the final edge.
+The fabric profile also toggles a separate 8192-bit vector every cycle.
+The parser reads this signal but skips its value during analysis. Dense
+captures have many more active edges per MB.
+
+JSON reports decimal bytes and MB/s, rising edges/s, elapsed analysis time
+and peak process RSS in MiB on Linux and macOS (null elsewhere). RSS includes
+the interpreter and fixture generator. Time excludes generation, HTML and
+database export. The OS may cache the freshly written file. Compare only
+like workloads and repeat on your target machine before sizing a CI job.
+
+Single runs on Linux with Python 3.12.16, using the analyzer at 916ce69.
+
+| Profile | Target | Rising edges | Scan seconds | Peak RSS MiB |
+|---|---:|---:|---:|---:|
+| Dense | 100 MB | 1,390,778 | 14.769 | 11.000 |
+| Fabric | 100 MB | 12,104 | 0.320 | 11.125 |
+| Fabric | 1 GB | 120,986 | 3.208 | 11.000 |
+| Fabric | 10 GB | 1,209,534 | 35.287 | 10.875 |
+
+All four checks passed. The dense 100 MB file exercised more clock edges
+than the 10 GB fabric file. These synthetic runs do not establish a memory
+bound for designs with many signals, interfaces or retained event windows.
