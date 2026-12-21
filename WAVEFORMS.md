@@ -468,3 +468,20 @@ sidebands or exclusive access semantics.
   and --fail-on-error for matched SLVERR or DECERR beats. The depth
   budget applies separately to outstanding reads, writes and unpaired
   W beats. The limit caps saved transactions and findings separately.
+
+### Validate AXI4 reconstruction against external RTL
+
+Run `bash benchmarks/axi_ram/run.sh` with Verilator, curl, sha256sum
+and Python. The script checks the digest of the pinned
+[verilog-axi RAM](https://github.com/alexforencich/verilog-axi/blob/516bd5dadc3365b7f9e225d2af8fe0b8d804fe53/rtl/axi_ram.v).
+Each run writes and reads 1,022 words in 18 INCR bursts per direction
+with read/write overlap, response backpressure and reused 4-bit IDs.
+The bench checks actual RAM readback. Python separately checks reconstructed
+addresses, IDs, sizes, lengths, response errors and findings.
+
+The last 256-beat burst begins at 0x8C00 in clean mode and ends at
+0x8FFF. In cross mode the driver deliberately starts it at 0x8FFC.
+Expect one boundary finding on AW and another on AR even if readback
+succeeds. This exercises a driver violation, not a RAM defect. See
+build/axi_ram/{clean,cross}/result.json. The workload has at most one
+outstanding burst per direction. It does not validate interleaved reads.
