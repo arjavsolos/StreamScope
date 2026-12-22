@@ -566,3 +566,23 @@ resimulating the design with the original stimulus.
 Replay exits 0 when the first finding matches, 1 for a changed or absent
 finding, and 2 for input errors. A passing JUnit test means the expected
 failure still reproduces. Choose a fresh XML filename for each run.
+
+Version 1 cases record a SHA-256 digest of trace.vcd. A readable trace
+whose digest differs fails replay even when its first finding matches.
+The digest detects accidental edits. Anyone able to replace both files
+can change the recorded expectation. Legacy cases lack that protection.
+Regenerate old AXI4 or AXI4-Lite changed events without signal evidence
+from their original waveforms. New events include old and new values
+for each changed field. Extraction stages all three files next to the
+destination and renames the completed directory into place.
+
+### Stream byte qualifiers
+
+On an active, known TVALID offer, a high TSTRB bit with the corresponding
+TKEEP bit low triggers a qualifier finding, including during stalls.
+The diagnostic reports a bit mask with lane zero in the low bit. Each
+offending sampled cycle counts once. TKEEP high with TSTRB low is a legal
+position byte. When TSTRB is absent it defaults to TKEEP. See Arm IHI 0051,
+byte qualifiers. Use --strict to fail CI on findings.
+
+See the [release checks](RELEASE_CHECKLIST.md) for validation scope.

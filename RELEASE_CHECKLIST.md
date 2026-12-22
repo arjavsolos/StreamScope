@@ -1,0 +1,52 @@
+# Release checks for waveform analysis
+
+Run from the repository root on a clean checkout. Record the commit,
+Python and simulator versions, platform, commands, and skipped checks.
+Keep generated traces in build/. The external runs need Verilator and
+network access on the first run, or cached sources matching the scripts.
+
+```bash
+set -e
+python3 -m unittest discover -s tests -p 'test_wave*.py'
+bash benchmarks/register/run.sh
+bash benchmarks/zipcpu/run.sh
+bash benchmarks/axil_ram/run.sh
+bash benchmarks/axi_ram/run.sh
+python3 -m streamscope.scale --mb 100
+python3 -m streamscope.scale --mb 1000 --fabric
+```
+
+## Minimum evidence for each candidate
+
+| Area | Acceptance criterion | Remaining scope |
+| --- | --- | --- |
+| AXI4-Stream | All 1,024 qualifier and handshake combinations agree with the byte table. Register run matches 512 beats, 64 packets and 1,920 bytes with zero pending. ZipCPU detects the expected latency violation. | Repeat with independent simulator traces and X/Z injection. |
+| AXI4-Lite | All five RAM scenarios pass their expected checks. Seed 1701 matches every changed field and edge across 128 read responses. | Review all five channel dependencies against Arm IHI 0022. |
+| AXI4 | Seed 1703 matches checked and skipped byte counts and exact mismatches for 256 single-beat writes and reads. RAM replay preserves the injected fault. | Stalled field checks cover metadata. Verify WDATA and RDATA stability separately before claiming payload coverage. Stress concurrent IDs and overlapping addresses. |
+| APB3 | Seed 1702 matches address, direction, data and waits for 64 single-select transactions. | Validate against an independent peripheral and audit phase transitions against Arm IHI 0024. |
+| Replay | A substituted response change, edited trace and malformed case cannot pass. Interrupted extraction leaves no published partial case. | Run disk-full and permission-denied tests on supported platforms. |
+
+## Scale and architecture
+
+On Linux with Python 3.12.16 a single development run took 8.532 s for
+100 MB dense and 1.810 s for 1 GB fabric, each reporting 11 MiB peak
+process memory. Fabric skips most signals. These samples predate the
+qualifier check. For release, run each workload three times on the same
+runner for the candidate and previous release. Require correct fault
+edges and counts every time. Investigate median runtime or peak memory
+increases above 20 percent before signing off.
+
+The stream monitor bounds retained findings and context. AXI4 readback
+keeps per-address byte history, so memory can grow with the written
+address range even with a small outstanding queue. The scale runs above
+do not measure this path. Before enabling it by default, benchmark
+sparse writes over increasing address ranges and implement an explicit
+memory limit with a clear diagnostic. Never silently discard evidence.
+
+## Release blockers
+
+- Run the entire matrix on a clean install and verify required CI jobs.
+- Close the independent simulator and APB validation gaps for supported claims.
+- For hardware releases, also run bash check.sh, publish routed utilization
+  and timing, and compare captured transfers with a known stimulus on
+  two vendor families. Simulation alone cannot establish board behavior.
