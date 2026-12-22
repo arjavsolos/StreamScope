@@ -9,6 +9,7 @@ from .waveform import waveform
 def parser(sub):
     check = sub.add_parser("replay", help="Verify a saved failure case")
     check.add_argument("case",type=Path)
+    check.add_argument("--junit",type=Path,help="Write a new JUnit XML report")
     p = sub.add_parser("repro", help="Extract a failing interface into a sampled VCD")
     p.add_argument("--protocol",choices=("axi4","axis","axil"),default="axi4")
     p.add_argument("file", type=Path)
@@ -116,6 +117,17 @@ def check(args):
         raise ValueError("Unknown case protocol")
     result = replay(args.case/"trace.vcd",protocol)
     actual = next(iter(result["events"]),None)
+    if args.junit:
+        from xml.etree import ElementTree as xml
+        failed = actual != manifest["expected"]
+        suite = xml.Element("testsuite", name="StreamScope replay", tests="1",
+                            failures=str(int(failed)))
+        case = xml.SubElement(suite,"testcase",classname=protocol,name=args.case.name)
+        if failed:
+            failure = xml.SubElement(case,"failure",message="Finding changed")
+            failure.text = json.dumps(dict(expected=manifest["expected"],actual=actual))
+        with args.junit.open("xb") as file:
+            xml.ElementTree(suite).write(file,encoding="utf-8",xml_declaration=True)
     if actual != manifest["expected"]:
         print("Changed finding",actual)
         return 1
