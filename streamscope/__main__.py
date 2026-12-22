@@ -12,6 +12,8 @@ def main(argv=None):
     cli = argparse.ArgumentParser(prog="streamscope")
     sub = cli.add_subparsers(dest="action", required=True)
     transactions.parser(sub)
+    from . import repro
+    repro.parser(sub)
     app = sub.add_parser("app", help="Start a local browser workspace")
     app.add_argument("--no-open", action="store_true")
     start = sub.add_parser("quickstart", help="Run two example captures and verify the installation")
@@ -106,6 +108,8 @@ def main(argv=None):
         if args.action == "transactions":
             transactions.search(args)
             return 0
+        if args.action == "repro":
+            return repro.run(args)
         if args.action == "app":
             from .app import serve
             return serve(args.no_open)
