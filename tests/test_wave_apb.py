@@ -1,3 +1,4 @@
+import random
 from pathlib import Path
 import tempfile
 import unittest
@@ -26,6 +27,22 @@ class APB(unittest.TestCase):
             path = Path(tmp)/"bus.vcd"
             path.write_text(HEADER+"".join(f"#{10*i+1} 0! {row} #{10*i+5} 1! " for i,row in enumerate(rows)))
             return inspect(path)
+
+    def test_random_waits_and_data(self):
+        rng = random.Random(1702)
+        rows, expected = [], []
+        for _ in range(64):
+            addr, data = rng.randrange(256), rng.randrange(256)
+            write, wait = rng.randrange(2), rng.randrange(9)
+            expected.append((addr, write, data, wait))
+            rows.append(f"1a 0b 0c {write}d b{addr:b} e b{data:b} f bx g")
+            rows.extend(["1b 0c"] * wait)
+            rows.append(f"1b 1c b{data:b} g")
+        result = self.trace(*rows)
+        self.assertFalse(result["counts"])
+        self.assertEqual([(t["address"], t["write"], t["data"], t["wait"])
+                          for t in result["transactions"]], expected)
+        self.assertEqual(result["stats"]["waits"], sum(t[3] for t in expected))
 
     def test_back_to_back(self):
         p = self.trace("","1b","","1c","0b 0d bx f","1b b11 g","0a")

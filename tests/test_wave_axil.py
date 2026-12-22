@@ -1,3 +1,4 @@
+import random
 import io
 import tempfile
 import unittest
@@ -28,6 +29,28 @@ class Lite(unittest.TestCase):
                     print(f"b{v:b} {k}",file=f)
                 print(f"#{10*i+5} 1!",file=f)
         return path
+
+    def test_random_stalled_reads(self):
+        rng = random.Random(1701)
+        rows, expected = [], []
+        for _ in range(128):
+            rows.append(dict(arvalid=1, araddr=rng.randrange(64)*4))
+            old = dict(rdata=rng.getrandbits(32), rresp=rng.choice([0, 2, 3]))
+            rows.extend([dict(rvalid=1, rready=0, **old)] * rng.randint(1, 6))
+            new = old.copy()
+            changes = {}
+            if rng.randrange(2):
+                new["rdata"] ^= 1 << rng.randrange(32)
+                changes["rdata"] = [old["rdata"], new["rdata"]]
+            if rng.randrange(2):
+                new["rresp"] = 0 if old["rresp"] else 2
+                changes["rresp"] = [old["rresp"], new["rresp"]]
+            rows.append(dict(rvalid=1, **new))
+            if changes:
+                expected.append((len(rows), changes))
+        result = inspect(self.trace(*rows), limit=128)
+        self.assertEqual(result["counts"], {"changed": len(expected)})
+        self.assertEqual([(e["edge"], e["changes"]) for e in result["events"]], expected)
 
     def test_fifo_and_independent_channels(self):
         wave = self.trace(dict(wvalid=1,wstrb=15,wdata=17,arvalid=1,araddr=8),
