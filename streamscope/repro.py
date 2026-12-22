@@ -54,6 +54,11 @@ def replay(path):
     return inspect(path,"replay.bus","replay.clk","replay.reset_n")
 
 
+def normalize(event, first):
+    return {key:(val+first-1 if key=="edge" or key.endswith("_edge") else val)
+            for key,val in event.items() if key!="time"}
+
+
 def run(args):
     original = inspect(args.file,args.interface,args.clock,args.reset_n)
     if not original["events"]:
@@ -61,12 +66,24 @@ def run(args):
     fault = original["events"][0]
     args.output.mkdir()
     path = args.output/"trace.vcd"
-    count = extract(args,path,last=fault["edge"])
-    result = replay(path)
-    event = result["events"][0] if result["events"] else None
-    if not event or dict(event,time=fault["time"]) != fault:
-        raise ValueError("Extracted trace did not reproduce the finding")
-    manifest = dict(interface=args.interface,original=fault,expected=event,edges=count)
+    # Try a bounded number of progressively wider windows. Always fall back
+    # to the full prefix when a cut loses context or creates a new finding.
+    first = max(1, fault["edge"]-31)
+    first = min(first, fault.get("write_response_edge",first))
+    for tx in reversed(original["transactions"]):
+        if tx["address_edge"] < first <= tx["response_edge"]:
+            first = tx["address_edge"]
+    while True:
+        count = extract(args,path,first,fault["edge"])
+        result = replay(path)
+        event = next(iter(result["events"]),None)
+        if event and normalize(event,first) == normalize(fault,1):
+            break
+        if first == 1:
+            raise ValueError("Extracted trace did not reproduce the finding")
+        path.unlink()
+        first = max(1, fault["edge"]-count*4+1)
+    manifest = dict(interface=args.interface,original=fault,expected=event,first_edge=first,edges=count)
     (args.output/"case.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     print(fault["kind"],"at original edge",fault["edge"],"reproduced in",count,"edges")
     return 0
