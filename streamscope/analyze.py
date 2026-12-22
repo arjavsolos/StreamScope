@@ -5,6 +5,7 @@ from .waveform import waveform
 from .diagnosis import explain
 
 HINTS = {
+    "qualifier": "Clear TSTRB on every byte lane where TKEEP is low.",
     "withdrawn": "Inspect pause, flush and VALID-clear logic on the source.",
     "payload": "Check the source read pointer and payload register enable during backpressure.",
     "control": "Check that packet counters and sidebands advance with the held beat.",
@@ -97,6 +98,8 @@ class Monitor:
             self.emit("unknown", "Uncertain reset or active signals. Checks interrupted.", row)
             self.clear()
             return
+        if valid and (reserved := f["tstrb"] & ~f["tkeep"]):
+            self.emit("qualifier", f"TSTRB asserted without TKEEP on lane mask {reserved:#x}.", row)
         if self.held:
             old = self.held
             if not valid:

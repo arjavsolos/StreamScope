@@ -60,7 +60,7 @@ const report=/*REPORT*/;
 const get=id=>document.getElementById(id);
 const label=(id,v)=>get(id).textContent=v;
 const node=(tag,value)=>{const n=document.createElement(tag);n.textContent=value;return n};
-const titles={control:"Control changed",withdrawn:"VALID dropped",payload:"Data changed",stall:"Long stall",packet:"Packet size",unknown:"Unknown value"};
+const titles={qualifier:"Reserved byte qualifier",control:"Control changed",withdrawn:"VALID dropped",payload:"Data changed",stall:"Long stall",packet:"Packet size",unknown:"Unknown value"};
 const hex=v=>v==null?"?":"0x"+BigInt(v).toString(16).toUpperCase();
 label("clock",report.clock+" · "+report.edges+" edges · "+report.scale+" per tick");
 report.streams.forEach((s,i)=>get("port").add(new Option(s.name+" · "+s.width+" bits",i)));
