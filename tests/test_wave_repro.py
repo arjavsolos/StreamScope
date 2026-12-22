@@ -47,3 +47,27 @@ class Replay(unittest.TestCase):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             main(self.args)
         self.assertFalse(list(self.case.iterdir()))
+
+    def test_changed_trace_with_same_finding(self):
+        main(["demo",str(self.wave)])
+        with redirect_stdout(io.StringIO()):
+            main(self.args)
+            with (self.case/"trace.vcd").open("a") as f:
+                f.write("\n")
+            self.assertEqual(main(["replay",str(self.case)]),1)
+
+    def test_interruption_leaves_no_case(self):
+        from unittest.mock import patch
+        main(["demo",str(self.wave)])
+        with patch("streamscope.repro.replay",side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            main(self.args)
+        self.assertEqual(list(self.root.iterdir()),[self.wave])
+
+    def test_malformed_cases(self):
+        self.case.mkdir()
+        for bad in ("{","[]",'{"version":9}', '{"expected":{}}',
+                    '{"expected":{"kind":"changed","edge":1,"time":1}}'):
+            (self.case/"case.json").write_text(bad)
+            with redirect_stderr(io.StringIO()),self.assertRaises(SystemExit) as exc:
+                main(["replay",str(self.case)])
+            self.assertEqual(exc.exception.code,2)

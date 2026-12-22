@@ -1,5 +1,7 @@
 """Reconstruct sampled interface traffic in a portable VCD."""
 import json
+import hashlib
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from . import axi4, axil
 from .analyze import analyze
@@ -78,13 +80,36 @@ def normalize(event, first):
             for key,val in event.items() if key!="time"}
 
 
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda:source.read(1024*1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
 def run(args):
+    target = args.output
+    if target.exists() or target.is_symlink():
+        raise ValueError("Choose a new case directory")
+    with TemporaryDirectory(dir=target.parent) as temp:
+        stage = Path(temp)/"case"
+        manifest = build(args,stage)
+        if target.exists() or target.is_symlink():
+            raise ValueError("Case directory already exists")
+        stage.rename(target)
+    print(manifest["original"]["kind"], "at original edge", manifest["original"]["edge"],
+          "reproduced in", manifest["edges"], "edges")
+    return 0
+
+
+def build(args, output):
     original = inspect(args.file,args.interface,args.clock,args.reset_n,args.protocol)
     if not original["events"]:
         raise ValueError("No finding to reproduce")
     fault = original["events"][0]
-    args.output.mkdir()
-    path = args.output/"trace.vcd"
+    output.mkdir()
+    path = output/"trace.vcd"
     # Try a bounded number of progressively wider windows. Always fall back
     # to the full prefix when a cut loses context or creates a new finding.
     first = max(1, fault["edge"]-31)
@@ -102,35 +127,58 @@ def run(args):
             raise ValueError("Extracted trace did not reproduce the finding")
         path.unlink()
         first = max(1, fault["edge"]-count*4+1)
-    manifest = dict(protocol=args.protocol,interface=args.interface,original=fault,expected=event,first_edge=first,edges=count)
-    (args.output/"case.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+    manifest = dict(version=1, trace_sha256=digest(path), protocol=args.protocol,interface=args.interface,original=fault,expected=event,first_edge=first,edges=count)
+    (output/"case.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     from .case_report import render
-    (args.output/"index.html").write_text(render(manifest),encoding="utf-8")
-    print(fault["kind"],"at original edge",fault["edge"],"reproduced in",count,"edges")
-    return 0
+    (output/"index.html").write_text(render(manifest),encoding="utf-8")
+    return manifest
+
+
+def load_case(path):
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(manifest,dict):
+        raise ValueError("Invalid case manifest")
+    version = manifest.get("version",0)
+    if type(version) is not int or version not in (0,1):
+        raise ValueError("Unsupported case version")
+    if version and (not isinstance(manifest.get("trace_sha256"),str) or
+                    len(manifest["trace_sha256"]) != 64):
+        raise ValueError("Missing trace digest")
+    event = manifest.get("expected")
+    if (not isinstance(event,dict) or not isinstance(event.get("kind"),str)
+            or type(event.get("edge")) is not int or event["edge"] < 1
+            or type(event.get("time")) is not int):
+        raise ValueError("Invalid expected finding")
+    if event["kind"]=="changed" and not event.get("changes"):
+        raise ValueError("Legacy changed event lacks signal evidence. Regenerate from the source.")
+    return manifest
 
 
 def check(args):
-    manifest = json.loads((args.case/"case.json").read_text(encoding="utf-8"))
-    if not isinstance(manifest,dict) or not isinstance(manifest.get("expected"),dict):
-        raise ValueError("Missing expected finding")
+    manifest = load_case(args.case/"case.json")
     protocol = manifest.get("protocol","axi4")
     if protocol not in ("axis","axi4","axil"):
         raise ValueError("Unknown case protocol")
-    result = replay(args.case/"trace.vcd",protocol)
+    path = args.case/"trace.vcd"
+    result = replay(path,protocol)
+    modified = bool(manifest.get("version") and digest(path)!=manifest["trace_sha256"])
     actual = next(iter(result["events"]),None)
+    # Python equality treats True and 1 as equal. Preserve JSON scalar types.
+    failed = modified or json.dumps(actual,sort_keys=True) != json.dumps(manifest["expected"],sort_keys=True)
     if args.junit:
         from xml.etree import ElementTree as xml
-        failed = actual != manifest["expected"]
         suite = xml.Element("testsuite", name="StreamScope replay", tests="1",
                             failures=str(int(failed)))
         case = xml.SubElement(suite,"testcase",classname=protocol,name=args.case.name)
         if failed:
-            failure = xml.SubElement(case,"failure",message="Finding changed")
+            failure = xml.SubElement(case,"failure",message="Trace changed" if modified else "Finding changed")
             failure.text = json.dumps(dict(expected=manifest["expected"],actual=actual))
         with args.junit.open("xb") as file:
             xml.ElementTree(suite).write(file,encoding="utf-8",xml_declaration=True)
-    if actual != manifest["expected"]:
+    if modified:
+        print("Trace differs from the recorded case")
+        return 1
+    if failed:
         print("Changed finding",actual)
         return 1
     print("Reproduced",actual["kind"],"at replay edge",actual["edge"])
