@@ -1,7 +1,7 @@
 """Reconstruct sampled interface traffic in a portable VCD."""
 import json
 from pathlib import Path
-from . import axi4
+from . import axi4, axil
 from .analyze import analyze
 from .waveform import waveform
 
@@ -10,7 +10,7 @@ def parser(sub):
     check = sub.add_parser("replay", help="Verify a saved failure case")
     check.add_argument("case",type=Path)
     p = sub.add_parser("repro", help="Extract a failing interface into a sampled VCD")
-    p.add_argument("--protocol",choices=("axi4","axis"),default="axi4")
+    p.add_argument("--protocol",choices=("axi4","axis","axil"),default="axi4")
     p.add_argument("file", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("--interface", required=True)
@@ -25,7 +25,8 @@ def extract(args, target, first=1, last=None):
         if args.protocol=="axis":
             pins = next((p.pins for p in wave.ports([args.interface])),None)
         else:
-            pins = dict(axi4.buses(wave)).get(args.interface)
+            bus = axil if args.protocol=="axil" else axi4
+            pins = dict(bus.buses(wave)).get(args.interface)
         if not pins:
             raise ValueError("Unknown interface")
         pins = {"reset_n":rst, **{"bus_"+k:v for k,v in pins.items()}}
@@ -59,6 +60,11 @@ def inspect(path, interface, clock, reset_n, protocol):
         events = report["streams"][0]["events"]
         return dict(events=[{k:v for k,v in e.items() if k not in ("window","hint")}
                             for e in events],transactions=[])
+    if protocol=="axil":
+        report = axil.inspect(path,interface=interface,clock=clock,reset_n=reset_n)
+        for tx in report["transactions"]:
+            tx["address_edge"] = min(tx[k] for k in ("aw_edge","ar_edge","w_edge") if k in tx)
+        return report
     return axi4.inspect(path,interface=interface,clock=clock,reset_n=reset_n,readback=True)
 
 
@@ -106,7 +112,7 @@ def check(args):
     if not isinstance(manifest,dict) or not isinstance(manifest.get("expected"),dict):
         raise ValueError("Missing expected finding")
     protocol = manifest.get("protocol","axi4")
-    if protocol not in ("axis","axi4"):
+    if protocol not in ("axis","axi4","axil"):
         raise ValueError("Unknown case protocol")
     result = replay(args.case/"trace.vcd",protocol)
     actual = next(iter(result["events"]),None)
