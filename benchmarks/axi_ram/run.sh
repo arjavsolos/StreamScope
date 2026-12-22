@@ -57,3 +57,15 @@ for mode in ("clean","cross","corrupt"):
         raise SystemExit(f"Unexpected outcome {report['counts']}")
     print("PASS",mode,"36 bursts, 1022 words each direction",actual)
 PY
+work=$(mktemp -d "$dir/repro.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+python3 -m streamscope repro "$dir/corrupt/bus.vcd" "$work/case" \
+    --clock bench.clk --reset-n bench.reset_n --interface bench.s_axi
+python3 -m streamscope replay "$work/case" --junit "$work/check.xml"
+python3 - "$work" <<'PY'
+import json, sys
+from pathlib import Path
+case = json.loads((Path(sys.argv[1])/"case"/"case.json").read_text())
+if case["expected"]["address"] != 8362 or case["edges"] >= case["original"]["edge"]:
+    raise SystemExit("RAM replay lost address or failed to trim the prefix")
+PY
