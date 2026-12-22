@@ -46,8 +46,27 @@ def extract(args, target, first=1, last=None):
         return count
 
 
+def inspect(path, interface, clock, reset_n):
+    return axi4.inspect(path,interface=interface,clock=clock,reset_n=reset_n,readback=True)
+
+
+def replay(path):
+    return inspect(path,"replay.bus","replay.clk","replay.reset_n")
+
+
 def run(args):
+    original = inspect(args.file,args.interface,args.clock,args.reset_n)
+    if not original["events"]:
+        raise ValueError("No finding to reproduce")
+    fault = original["events"][0]
     args.output.mkdir()
-    count = extract(args,args.output/"trace.vcd")
-    print(count,"sampled edges")
+    path = args.output/"trace.vcd"
+    count = extract(args,path,last=fault["edge"])
+    result = replay(path)
+    event = result["events"][0] if result["events"] else None
+    if not event or dict(event,time=fault["time"]) != fault:
+        raise ValueError("Extracted trace did not reproduce the finding")
+    manifest = dict(interface=args.interface,original=fault,expected=event,edges=count)
+    (args.output/"case.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+    print(fault["kind"],"at original edge",fault["edge"],"reproduced in",count,"edges")
     return 0
