@@ -1,3 +1,4 @@
+import random
 import tempfile
 import unittest
 from pathlib import Path
@@ -33,6 +34,35 @@ class MemoryBus(unittest.TestCase):
                     print(f"b{row.get(k,default):b} {k}",file=f)
                 print(f"#{10*i+5} 1!",file=f)
         return path
+
+    def test_random_partial_writes_against_word_model(self):
+        rng = random.Random(1703)
+        words, known, rows, expected = {}, {}, [], []
+        checked = 0
+        for _ in range(256):
+            addr = 4 * rng.randrange(32)
+            data, strobe = rng.getrandbits(32), rng.randrange(16)
+            mask = sum(255 << (8*i) for i in range(4) if strobe & (1 << i))
+            words[addr] = (words.get(addr, 0) & ~mask) | (data & mask)
+            known[addr] = known.get(addr, 0) | mask
+            checked += known[addr].bit_count() // 8
+            bit = rng.randrange(32)
+            observed = words[addr] ^ (1 << bit)
+            rows.extend([dict(awvalid=1, awaddr=addr, wvalid=1, wlast=1,
+                              wdata=data, wstrb=strobe),
+                         dict(bvalid=1), dict(arvalid=1, araddr=addr),
+                         dict(rvalid=1, rlast=1, rdata=observed)])
+            if known[addr] & (1 << bit):
+                lane = bit // 8
+                expected.append((len(rows), addr+lane, words[addr].to_bytes(4, "little")[lane],
+                                 observed.to_bytes(4, "little")[lane]))
+        result = inspect(self.trace(*rows), readback=True, limit=256)
+        self.assertEqual(result["counts"], {"readback":len(expected)})
+        self.assertEqual(result["stats"]["checked_bytes"], checked)
+        self.assertEqual(result["stats"]["skipped_bytes"], 1024-checked)
+        self.assertEqual([(e["edge"], e["address"], e["expected"], e["actual"])
+                          for e in result["events"]], expected)
+
 
     def test_interleaving_and_repeated_ids(self):
         wave = self.trace(dict(arvalid=1,arid=1,arlen=1,araddr=8),
