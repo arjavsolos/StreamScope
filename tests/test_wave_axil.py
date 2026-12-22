@@ -85,3 +85,18 @@ class Lite(unittest.TestCase):
         self.assertEqual(write["accepted_now"], ["w"])
         self.assertEqual(read["reason"], "no_prior_request")
         self.assertEqual(read["unobserved"], ["ar"])
+
+    def test_replay_distinguishes_data_and_response(self):
+        import json
+        a = self.trace(dict(arvalid=1), dict(rvalid=1,rready=0), dict(rvalid=1,rdata=1))
+        b = self.trace(dict(arvalid=1), dict(rvalid=1,rready=0), dict(rvalid=1,rresp=2))
+        case = a.parent/"case"
+        with redirect_stdout(io.StringIO()):
+            for wave in (a,b):
+                main(["repro",str(wave),str(wave.parent/"case"),"--protocol","axil",
+                      "--clock","top.aclk","--reset-n","top.aresetn","--interface","top.s_axi"])
+            self.assertEqual(main(["replay",str(case)]),0)
+            (case/"trace.vcd").write_bytes((b.parent/"case"/"trace.vcd").read_bytes())
+            self.assertEqual(main(["replay",str(case)]),1)
+        data = json.loads((case/"case.json").read_text())
+        self.assertEqual(data["expected"]["changes"],{"rdata":[0,1]})

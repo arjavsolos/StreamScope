@@ -111,7 +111,11 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     unknown = True
                     continue
                 if ch in held and fields!=held[ch]:
-                    issue(ch,"changed" if valid else "withdrawn")
+                    if valid:
+                        changes = {ch+k:[held[ch][k],v] for k,v in fields.items() if held[ch][k]!=v}
+                        issue(ch,"changed",changes=changes)
+                    else:
+                        issue(ch,"withdrawn")
                 held.pop(ch,None)
                 if valid:
                     offers[ch] = fields

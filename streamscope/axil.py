@@ -88,7 +88,8 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     if not valid:
                         issue(ch,"withdrawn")
                     elif payload != held[ch]:
-                        issue(ch,"changed")
+                        issue(ch,"changed",changes={k:[held[ch][k],v] for k,v in payload.items()
+                                                    if held[ch][k]!=v})
                 if valid and not ready:
                     held[ch] = payload
                 else:

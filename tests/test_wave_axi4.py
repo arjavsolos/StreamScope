@@ -126,3 +126,8 @@ class MemoryBus(unittest.TestCase):
         data = json.loads(page.split("const data=",1)[1].split(";\n",1)[0])
         self.assertEqual(data["events"][0]["kind"],"readback")
         self.assertEqual(data["stats"]["checked_bytes"],4)
+
+    def test_changed_field_evidence(self):
+        wave = self.trace(dict(awvalid=1,awready=0,awid=1),
+                          dict(awvalid=1,awid=2,awaddr=4))
+        self.assertEqual(inspect(wave)["events"][0]["changes"],{"awid":[1,2],"awaddr":[0,4]})
