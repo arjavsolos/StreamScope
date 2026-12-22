@@ -71,3 +71,15 @@ class Replay(unittest.TestCase):
             with redirect_stderr(io.StringIO()),self.assertRaises(SystemExit) as exc:
                 main(["replay",str(self.case)])
             self.assertEqual(exc.exception.code,2)
+
+    def test_inconsistent_coordinates(self):
+        main(["demo", str(self.wave)])
+        with redirect_stdout(io.StringIO()):
+            main(self.args)
+        path = self.case/"case.json"
+        original = json.loads(path.read_text())
+        for field, value in (("first_edge",-50), ("edges", True), ("original", {"edge":99999,"time":1})):
+            path.write_text(json.dumps(dict(original, **{field:value})))
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
+                main(["replay", str(self.case)])
+            self.assertEqual(exc.exception.code, 2)

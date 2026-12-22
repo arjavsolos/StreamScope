@@ -18,6 +18,9 @@ def generate(path, interface):
         if name not in ("tvalid","tready","tdata"):
             checks.append(f"{name}_hold: assert property (@(posedge clk) disable iff (!reset_n) "
                           f"tvalid && !tready |=> $stable({name}));")
+    if {"tkeep", "tstrb"} <= port.pins.keys():
+        checks.append("qualifiers: assert property (@(posedge clk) disable iff (!reset_n) "
+                      "tvalid |-> !(|(tstrb & ~tkeep)));")
     for lane in range(port.width//8):
         guard = "".join(f" && {name}[{lane}]" for name in ("tkeep","tstrb") if name in port.pins)
         checks.append(f"byte_{lane}: assert property (@(posedge clk) disable iff (!reset_n) "

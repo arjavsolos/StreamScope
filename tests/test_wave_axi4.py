@@ -161,3 +161,40 @@ class MemoryBus(unittest.TestCase):
         wave = self.trace(dict(awvalid=1,awready=0,awid=1),
                           dict(awvalid=1,awid=2,awaddr=4))
         self.assertEqual(inspect(wave)["events"][0]["changes"],{"awid":[1,2],"awaddr":[0,4]})
+
+    def test_stalled_payload_and_masking(self):
+        for ch in ("r", "w"):
+            def offer(data, ready):
+                return {ch+"data":data, ch+"valid":1, ch+"last":1,
+                        ch+"ready":ready, "wstrb":2}
+            address = {"a"+ch+"valid":1, "a"+ch+"addr":1, "a"+ch+"size":0}
+            for data, changed in ((0x1ff, False), (0x200, True)):
+                wave = self.trace(address, offer(0x100, 0), offer(data, 1), dict(bvalid=int(ch=="w")))
+                for readback in (False, True):
+                    result = inspect(wave, readback=readback)
+                    self.assertEqual(result["counts"], {"changed":1} if changed else {})
+                    if changed:
+                        self.assertEqual(result["events"][0]["changes"], {ch+"data":[256,512]})
+
+    def test_unknown_held_data(self):
+        wave = self.trace(dict(arvalid=1), dict(rvalid=1, rready=0, rlast=1))
+        wave.write_text(wave.read_text().replace("b0 rdata", "bx rdata"))
+        self.assertEqual(inspect(wave)["counts"], {"unknown":1})
+
+    def test_readback_limit(self):
+        write = dict(awvalid=1, wvalid=1, wstrb=15, wlast=1)
+        wave = self.trace(write, dict(bvalid=1), write, dict(bvalid=1), dict(write, awaddr=4))
+        with self.assertRaisesRegex(ValueError, "Incomplete readback at edge 5"):
+            inspect(wave, readback=True, max_bytes=4)
+        result = inspect(wave, readback=True, max_bytes=8)
+        self.assertEqual(result["outstanding"], [{"channel":"aw","address_edge":5}])
+
+    def test_hard_link_output(self):
+        from contextlib import redirect_stderr
+        wave = self.trace(dict(arvalid=1))
+        original = wave.read_bytes()
+        alias = wave.with_suffix(".json")
+        alias.hardlink_to(wave)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            main(["axi4", str(wave), "--json", str(alias)])
+        self.assertEqual(wave.read_bytes(), original)

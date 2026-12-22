@@ -16,6 +16,7 @@ class Pipeline(unittest.TestCase):
             path = Path(root)/"test.db"
             with closing(sqlite3.connect(path)) as db:
                 db.executescript(SCHEMA)
+                db.executemany("INSERT INTO interfaces VALUES(?,8,0)", [(n,) for n in "abc"])
                 db.executemany("INSERT INTO findings VALUES(?,?)",
                                [(name, json.dumps({"withdrawn": 1} if name == "c" else {})) for name in "abc"])
                 for delay, (name, data) in enumerate(zip("abc", ("1234", "1234", output))):
@@ -70,3 +71,36 @@ class Pipeline(unittest.TestCase):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 self.check_path("1234", "--html", str(target))
             self.assertEqual(target.read_text(encoding="utf-8"), text)
+
+    def test_reset_cannot_connect_two_beats(self):
+        from streamscope.examples import write_vcd
+        with tempfile.TemporaryDirectory() as tmp:
+            wave, db = Path(tmp)/"bus.vcd", Path(tmp)/"run.db"
+            write_vcd(wave, [(1,1,1,1,15,10), (0,0,0,0,0,0), (1,0,1,1,15,10)])
+            other = """$var wire 1 q s_tvalid $end
+$var wire 1 w s_tready $end
+$var wire 32 y s_tdata $end
+$var wire 1 l s_tlast $end
+"""
+            wave.write_text(wave.read_text().replace("$upscope", other+"$upscope")
+                            .replace("#0 0!", "#0 0! 0q 1w b1010 y 1l")
+                            .replace("#20 0!", "#20 0! 1q"))
+            with redirect_stdout(io.StringIO()):
+                main(["analyze", str(wave), "--no-html", "--db", str(db)])
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(main(["pipeline", str(db), "top.m_axis", "top.s",
+                                       "--strict", "--json"]),1)
+            self.assertIn("reset", json.loads(out.getvalue())["links"][0]["issue"]["reason"])
+
+    def test_reject_resized_stage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"widths.db"
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript(SCHEMA)
+                for name, width in (("a",8), ("b",32)):
+                    db.execute("INSERT INTO interfaces VALUES(?,?,0)", (name,width))
+                    db.execute("INSERT INTO beats(stream,beat,edge,data) VALUES(?,1,1,'0x1')", (name,))
+                db.commit()
+            with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+                main(["pipeline", str(path), "a", "b"])
+            self.assertIn("equal widths",err.getvalue())

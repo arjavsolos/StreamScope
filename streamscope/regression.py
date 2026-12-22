@@ -21,7 +21,7 @@ def read_report(path):
                 not stats["cycles"] or max(nums)>stats["cycles"]):
             raise ValueError("Missing active cycles or invalid metrics")
         result[name] = (width,100*(stats["beats"]/stats["cycles"]),stats["longest"],
-                        sum(counts), stats["unknown"])
+                        sum(counts), stats["unknown"], entry["counts"], entry.get("pending", False))
     return result
 
 
@@ -34,16 +34,19 @@ def compare(before, after, drop=0, growth=0):
         if name not in base or name not in now or base[name][0]!=now[name][0]:
             failures.append(f"{name} interface added, missing or resized")
             continue
-        _, rate, stall, events, unknown = now[name]
-        _, old_rate, old_stall, old_events, old_unknown = base[name]
+        _, rate, stall, events, unknown, kinds, pending = now[name]
+        _, old_rate, old_stall, old_events, old_unknown, old_kinds, old_pending = base[name]
         print(f"{name} utilization {old_rate:.2f}% → {rate:.2f}% | peak stall "
               f"{old_stall} → {stall} | findings {old_events} → {events}")
         if rate+drop+1e-10 < old_rate:
             failures.append(f"{name} utilization dropped")
         if stall > old_stall+growth:
             failures.append(f"{name} longest stall increased")
-        if events > old_events:
-            failures.append(f"{name} more findings")
+        if pending or old_pending:
+            failures.append(f"{name} pending offer")
+        for kind, count in kinds.items():
+            if count > old_kinds.get(kind, 0):
+                failures.append(f"{name} more {kind} findings")
         if unknown or old_unknown:
             failures.append(f"{name} contains unknown samples")
     return failures

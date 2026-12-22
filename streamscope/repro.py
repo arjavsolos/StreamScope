@@ -1,6 +1,7 @@
 """Reconstruct sampled interface traffic in a portable VCD."""
 import json
 import hashlib
+import re
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from . import axi4, axil
@@ -11,10 +12,12 @@ from .waveform import waveform
 def parser(sub):
     check = sub.add_parser("replay", help="Verify a saved failure case")
     check.add_argument("case",type=Path)
+    check.add_argument("--max-readback-bytes", type=int, default=axi4.DEFAULT_LIMIT)
     check.add_argument("--junit",type=Path,help="Write a new JUnit XML report")
     p = sub.add_parser("repro", help="Extract a failing interface into a sampled VCD")
     p.add_argument("--protocol",choices=("axi4","axis","axil"),default="axi4")
     p.add_argument("file", type=Path)
+    p.add_argument("--max-readback-bytes", type=int, default=axi4.DEFAULT_LIMIT)
     p.add_argument("output", type=Path)
     p.add_argument("--interface", required=True)
     p.add_argument("--clock", required=True)
@@ -57,7 +60,7 @@ def extract(args, target, first=1, last=None):
         return count
 
 
-def inspect(path, interface, clock, reset_n, protocol):
+def inspect(path, interface, clock, reset_n, protocol, max_bytes=axi4.DEFAULT_LIMIT):
     if protocol=="axis":
         report = analyze(path,interfaces=[interface],clock=clock,reset_n=reset_n,limit=1)
         events = report["streams"][0]["events"]
@@ -68,11 +71,11 @@ def inspect(path, interface, clock, reset_n, protocol):
         for tx in report["transactions"]:
             tx["address_edge"] = min(tx[k] for k in ("aw_edge","ar_edge","w_edge") if k in tx)
         return report
-    return axi4.inspect(path,interface=interface,clock=clock,reset_n=reset_n,readback=True)
+    return axi4.inspect(path,interface=interface,clock=clock,reset_n=reset_n,readback=True,max_bytes=max_bytes)
 
 
-def replay(path,protocol):
-    return inspect(path,"replay.bus","replay.clk","replay.reset_n",protocol)
+def replay(path,protocol,max_bytes=axi4.DEFAULT_LIMIT):
+    return inspect(path,"replay.bus","replay.clk","replay.reset_n",protocol,max_bytes)
 
 
 def normalize(event, first):
@@ -104,7 +107,7 @@ def run(args):
 
 
 def build(args, output):
-    original = inspect(args.file,args.interface,args.clock,args.reset_n,args.protocol)
+    original = inspect(args.file,args.interface,args.clock,args.reset_n,args.protocol,args.max_readback_bytes)
     if not original["events"]:
         raise ValueError("No finding to reproduce")
     fault = original["events"][0]
@@ -119,7 +122,7 @@ def build(args, output):
             first = tx["address_edge"]
     while True:
         count = extract(args,path,first,fault["edge"])
-        result = replay(path,args.protocol)
+        result = replay(path,args.protocol,args.max_readback_bytes)
         event = next(iter(result["events"]),None)
         if event and normalize(event,first) == normalize(fault,1):
             break
@@ -142,7 +145,7 @@ def load_case(path):
     if type(version) is not int or version not in (0,1):
         raise ValueError("Unsupported case version")
     if version and (not isinstance(manifest.get("trace_sha256"),str) or
-                    len(manifest["trace_sha256"]) != 64):
+                    not re.fullmatch("[0-9a-f]{64}", manifest["trace_sha256"])):
         raise ValueError("Missing trace digest")
     event = manifest.get("expected")
     if (not isinstance(event,dict) or not isinstance(event.get("kind"),str)
@@ -151,6 +154,22 @@ def load_case(path):
         raise ValueError("Invalid expected finding")
     if event["kind"]=="changed" and not event.get("changes"):
         raise ValueError("Legacy changed event lacks signal evidence. Regenerate from the source.")
+    if version or "original" in manifest:
+        first, count = manifest.get("first_edge"), manifest.get("edges")
+        original = manifest.get("original")
+        if (type(first) is not int or first < 1 or type(count) is not int or count < 1
+                or not isinstance(original, dict)
+                or type(original.get("time")) is not int or original["time"] < 0
+                or not isinstance(manifest.get("interface"), str) or not manifest["interface"]
+                or manifest.get("protocol") not in ("axis", "axil", "axi4")
+                or event["edge"] != count or event["time"] != 2*count-1
+                or original.get("edge") != first+count-1):
+            raise ValueError("Invalid original or replay coordinates")
+        for finding, start, end in ((event, 1, count), (original, first, first+count-1)):
+            for key, edge in finding.items():
+                if key == "edge" or key.endswith("_edge"):
+                    if type(edge) is not int or not start <= edge <= end:
+                        raise ValueError("Invalid event edge")
     return manifest
 
 
@@ -160,11 +179,15 @@ def check(args):
     if protocol not in ("axis","axi4","axil"):
         raise ValueError("Unknown case protocol")
     path = args.case/"trace.vcd"
-    result = replay(path,protocol)
+    result = replay(path,protocol,args.max_readback_bytes)
     modified = bool(manifest.get("version") and digest(path)!=manifest["trace_sha256"])
     actual = next(iter(result["events"]),None)
     # Python equality treats True and 1 as equal. Preserve JSON scalar types.
     failed = modified or json.dumps(actual,sort_keys=True) != json.dumps(manifest["expected"],sort_keys=True)
+    if "original" in manifest:
+        normalized = normalize(manifest["expected"], manifest["first_edge"])
+        original = normalize(manifest["original"], 1)
+        failed |= json.dumps(normalized, sort_keys=True) != json.dumps(original, sort_keys=True)
     if args.junit:
         from xml.etree import ElementTree as xml
         suite = xml.Element("testsuite", name="StreamScope replay", tests="1",

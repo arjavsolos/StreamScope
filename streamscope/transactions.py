@@ -9,6 +9,8 @@ from contextlib import contextmanager, closing, nullcontext
 SCHEMA = """
 CREATE TABLE capture(scale TEXT, clock TEXT, edges INTEGER);
 CREATE TABLE findings(stream TEXT PRIMARY KEY, counts TEXT);
+CREATE TABLE interfaces(stream TEXT PRIMARY KEY, width INTEGER, pending INTEGER);
+CREATE TABLE boundaries(stream TEXT, edge INTEGER, reason TEXT, PRIMARY KEY(stream,edge)) WITHOUT ROWID;
 CREATE TABLE beats(
     stream TEXT, beat INTEGER, packet INTEGER, edge INTEGER, tick TEXT,
     wait INTEGER, data TEXT, keep TEXT, strb TEXT, last INTEGER,
@@ -34,9 +36,11 @@ class Writer:
         self.packets = {}
         self.open = set()
 
-    def sample(self, monitor, edge, tick, wait, fields):
+    def sample(self, monitor, edge, tick, wait, fields, reset=False):
         name = monitor.port.name
         if fields is None:
+            reason = "reset" if reset else "unknown"
+            self.db.execute("INSERT INTO boundaries VALUES(?,?,?)", (name, edge, reason))
             if name in self.open:
                 self.packets[name] += 1
                 self.open.remove(name)

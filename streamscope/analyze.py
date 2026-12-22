@@ -108,12 +108,26 @@ class Monitor:
                 changed = [k for k in self.controls if f[k]!=old[k]]
                 if changed:
                     self.emit("control", ", ".join(f"{k.upper()} {old[k]} → {f[k]}" for k in changed), row)
-                common = old["tkeep"] & f["tkeep"] & old["tstrb"] & f["tstrb"]
-                diff = old["tdata"] ^ f["tdata"]
+                common = old["tkeep"] & old["tstrb"]
+                # The RTL tap checks lanes enabled on the original offer.
+                current = f["tdata"]
+                if common & ~(f["tkeep"] & f["tstrb"]):
+                    bits = state.get(self.port.pins["tdata"], "x").rjust(self.port.width, "x")
+                    for lane in range(self.port.width // 8):
+                        if common >> lane & 1:
+                            end = len(bits) - 8*lane
+                            byte = value(bits[end-8:end])
+                            if byte is None:
+                                self.emit("unknown", "Previously enabled byte became unknown.", row)
+                                stats["unknown"] += 1
+                                current = old["tdata"]
+                                break
+                            current |= byte << (8*lane)
+                diff = old["tdata"] ^ current
                 lanes = [i for i in range(self.port.width//8) if common >> i & 1 and diff >> (8*i) & 255] if diff else []
                 if lanes:
                     self.emit("payload", f"Enabled byte lanes {lanes} changed from "
-                              f"{old['tdata']:#x} to {f['tdata']:#x}.", row)
+                              f"{old['tdata']:#x} to {current:#x}.", row)
         cov = self.coverage
         if valid and ready:
             cov["transfer"] += 1
@@ -254,7 +268,7 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
                 wait = m.run
                 fields = m.step(edges,time,state,reset)
                 if writer:
-                    writer.sample(m,edges,time,wait,fields)
+                    writer.sample(m,edges,time,wait,fields,reset)
                 if trackers:
                     observations[m.port.name] = fields
             if trace:
@@ -265,6 +279,8 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             raise ValueError("No known rising edges")
         clock_name = clock or next(n for n,c in v.names.items() if c==clk)
         if writer:
+            writer.db.executemany("INSERT INTO interfaces VALUES(?,?,?)",
+                                  [(m.port.name, m.port.width, int(bool(m.held))) for m in monitors])
             writer.db.execute("INSERT INTO capture VALUES(?,?,?)",(v.scale,clock_name,edges))
         paths = [t.report() for t in trackers]
         for path in paths:

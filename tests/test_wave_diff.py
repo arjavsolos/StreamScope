@@ -40,3 +40,14 @@ class WaveDiff(unittest.TestCase):
     def test_truncated(self):
         a = list(demo(True))
         self.assertIsNone(self.compare(a,a[:-1],1)["first_mismatch"]["current"])
+
+    def test_end_of_capture(self):
+        stall = (1,1,0,1,15,12)
+        beat = (1,1,1,1,15,12)
+        old = [stall,beat,(1,0,0,0,15,0)]
+        new = [stall,beat,stall]
+        self.assertTrue(self.compare(old,new,1,"--strict-timing")["incomplete"])
+        with tempfile.TemporaryDirectory() as root, redirect_stdout(io.StringIO()):
+            path = Path(root)/"pending.vcd"
+            write_vcd(path,new)
+            self.assertEqual(main(["analyze",str(path),"--require-drained","--no-html"]),1)

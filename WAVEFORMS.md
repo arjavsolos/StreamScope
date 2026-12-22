@@ -41,9 +41,9 @@ streamscope analyze design.vcd.gz --clock tb.clk --reset-n tb.reset_n --interfac
 Replace paths with your names. Discovery matches a common prefix plus TVALID, TREADY and TDATA in the same scope. Names are matched case-insensitively for role suffixes. Prefixes must agree. A bare tvalid/tready/tdata group uses its scope as its label. Use `--interface` more than once to restrict the report. Multiple module scopes can describe the same wires. Do not add those counters together.
 
 - One rising-edge domain per invocation. Supply the full clock path when several candidates exist. Select interfaces synchronous to that clock. The parser samples the last values before the timestamp containing a known 0 to 1 transition. Reset or stimulus driven at that same timestamp takes effect at the next edge. Dump all relevant pins and drive stimulus before the edge. Same-timestamp glitches, analog quantities and simulator delta ordering cannot be reconstructed.
-- Conventional reset names include reset_n, rst_n, aresetn, rst and reset. Choose `--reset-high tb.rst`, `--reset-n tb.rst_n` or `--no-reset` explicitly when needed. Unrecognized reset names are ignored unless supplied. The edge index counts reset edges. Utilization uses accepted beats divided by sampled non-reset edges, including uncertain edges.
-- Use packed byte-aligned vectors. Missing KEEP enables every lane. Missing STRB follows KEEP. LAST defaults low. The display zeroes disabled bytes. X or Z on a required active value interrupts comparison and creates an unknown event. An unfinished offer at EOF is marked pending. Missing events from an incomplete dump cannot prove correctness.
-- Checks cover VALID withdrawal, enabled data changes and changes to KEEP, LAST, STRB, USER, ID and DEST during a stall. They do not validate all AXI rules. Long stalls are legal and only flagged at the chosen threshold. Fixed packet checking assumes the capture starts at a packet boundary and counts accepted beats. The first missing LAST at the expected end is reported, then checking resynchronizes at the next accepted LAST.
+- Conventional reset names include reset_n, rst_n, aresetn, rst and reset. Choose `--reset-high tb.rst`, `--reset-n tb.rst_n` or `--no-reset` explicitly when needed. Unrecognized reset names are ignored unless supplied. The edge index counts reset edges. A known clock becoming X or Z aborts sampling with exit 2. Utilization uses accepted beats divided by sampled non-reset edges, including uncertain edges.
+- Use packed byte-aligned vectors. Missing KEEP enables every lane. Missing STRB follows KEEP. LAST defaults low. The display zeroes disabled bytes. X or Z on a required active value interrupts comparison and creates an unknown event. An unfinished offer at EOF is marked pending. Use --require-drained on analyze, apb, axil or axi4 to fail on unfinished offers. Waveform diff treats a pending offer on either side as incomplete. Missing events from an incomplete dump cannot prove correctness.
+- Checks cover VALID withdrawal, changes to bytes enabled on the preceding stalled offer and changes to KEEP, LAST, STRB, USER, ID and DEST during a stall. They do not validate all AXI rules. Long stalls are legal and only flagged at the chosen threshold. Fixed packet checking assumes the capture starts at a packet boundary and counts accepted beats. The first missing LAST at the expected end is reported, then checking resynchronizes at the next accepted LAST.
 - The default limit is 100 saved event windows per interface. Each includes up to four previous and four later edges. `--limit 0` keeps counts only. `--no-html` skips the report. The parser streams changes and bounds history by the selected limit. Labels, recommendations and suspected causes still require engineering review.
 
 ### Custom signal names
@@ -80,7 +80,7 @@ streamscope compare baseline.json current.json --allow-drop 2 --allow-stall-grow
 
 The coverage panel counts observed traffic patterns including idle, transfer, back_to_back, stall, stall_release and multi_stall. The last counts runs that reach two cycles. LAST enables last and stalled_last. KEEP enables partial. A hit records stimulus, even if the beat has another error. Require bins only where supported.
 
-Compare reports from the same workload, clock, reset, interface set and thresholds. Growth budgets are utilization percentage points and additional consecutive stall cycles. Added or missing interfaces, width changes, unknown cycles and an increase in total findings also fail comparison. An equal number of different findings can pass comparison. Always use strict analysis as well when no findings are acceptable.
+Compare reports from the same workload, clock, reset, interface set and thresholds. Growth budgets are utilization percentage points and additional consecutive stall cycles. Added or missing interfaces, width changes, unknown cycles, pending offers and an increase in any individual finding category also fail comparison. Always use strict analysis as well when no findings are acceptable.
 
 ### Generate assertions
 
@@ -173,8 +173,10 @@ to each link separately. Exit 0 means all matched, 1 means divergence or
 latency failure, and 2 indicates invalid input (including an empty stage).
 
 Use same-clock transparent stages with identical fields and a drained
-capture without mid-run resets or unknowns. The database omits unknown
-samples and reset events. A truncated capture can leave pending inputs.
+capture. Rebuild older databases with analyze --db using a fresh output path.
+Pipeline checks require interface widths and interruption records. A comparison
+spanning a reset or unknown sample fails even when the beat values match.
+Strict mode also fails on an offer still waiting at capture end.
 A one-beat shift matching up to three following beats suggests insertion
 or loss. Repeated values and multiple errors make these hints ambiguous.
 Use the existing byte or transform checks for width or payload changes.
@@ -447,9 +449,11 @@ python -m streamscope axi4 memory.vcd --interface tb.m_axi --clock tb.aclk --res
 
 Use one complete, single-clock AXI4 interface with conventional AW, W,
 B, AR and R names, explicit IDs, LEN, SIZE, BURST, LAST, STRB and RESP.
-Start before any requests. This CLI reconstructs burst metadata. It does
-not check stalled data stability, optional
-sidebands or exclusive access semantics.
+Start before any requests. The checker compares stalled RDATA and WDATA
+through the acceptance edge. Read comparisons use the current burst byte span.
+Write comparisons use WSTRB. Changes on lanes active in both samples are
+reported alongside metadata changes. Optional sidebands and exclusive access
+semantics remain outside coverage.
 
 - Reads use a FIFO per ID, so different IDs can interleave. Write beats
   pair in AW order even when data arrives first. B responses match
@@ -503,7 +507,10 @@ whose addresses were accepted after the write response. Reset and unknown
 metadata clear the model. Unknown history, overlapping pending writes to
 the same byte and failed responses can leave bytes unverified. Inspect
 checked_bytes and skipped_bytes before interpreting a pass. Memory use
-grows with distinct written bytes. This is a sparse simulation scoreboard,
+grows with distinct written bytes. By default at most 1,048,576 distinct
+byte addresses are tracked, including pending writes. This limits address
+count, not process memory. Exceeding the budget aborts analysis with exit 2.
+Set --max-readback-bytes on axi4, repro or replay to adjust the limit. This is a sparse simulation scoreboard,
 not a cache coherence or exclusive access model.
 
 The RAM benchmark also runs a corrupt case. The bench flips one observed
@@ -569,7 +576,7 @@ failure still reproduces. Choose a fresh XML filename for each run.
 
 Version 1 cases record a SHA-256 digest of trace.vcd. A readable trace
 whose digest differs fails replay even when its first finding matches.
-The digest detects accidental edits. Anyone able to replace both files
+The digest detects accidental trace edits. Replay checks original and synthetic edge relationships and compares the normalized events. Anyone able to replace both files
 can change the recorded expectation. Legacy cases lack that protection.
 Regenerate old AXI4 or AXI4-Lite changed events without signal evidence
 from their original waveforms. New events include old and new values

@@ -216,3 +216,29 @@ $var wire 13 f aux_tdata $end
         self.assertEqual(result["streams"][0]["stats"]["stalled"],1)
         with self.assertRaises(ValueError):
             analyze(self.path,interfaces=["top.aux"])
+
+    def test_clock_discontinuity(self):
+        for unknown in ("x", "z"):
+            v = VCD(io.StringIO(HEADER + START + f"#5 1! #10 {unknown}! #15 1!"))
+            with self.assertRaisesRegex(ValueError, "Clock became unknown"):
+                list(v.edges("!", {"a"}))
+
+    def test_previously_enabled_lane(self):
+        result = self.run_trace(["", "0d b0 c 1b"])
+        self.assertEqual(result["counts"], {"control":1, "payload":1})
+
+    def test_qualifier_assertion(self):
+        from streamscope.assertions import generate
+        header = HEADER.replace("$upscope", "$var wire 2 f m_axis_tstrb $end $upscope")
+        self.path.write_text(header + START + "b1 f #5 1!")
+        self.assertIn("tstrb & ~tkeep", generate(self.path, "top.m_axis"))
+
+    def test_regression_kinds(self):
+        self.run_trace(["0b", "1b"])
+        baseline, current = self.path.with_suffix(".base"), self.path.with_suffix(".json")
+        report = analyze(self.path)
+        for path, kind in ((baseline, "control"), (current, "payload")):
+            report["streams"][0]["counts"] = {kind:1}
+            path.write_text(json.dumps(report))
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["compare",str(baseline),str(current)]),1)

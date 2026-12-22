@@ -1,10 +1,12 @@
 """Single-clock AXI4 burst metadata and handshake checker."""
 from collections import Counter, deque
+from itertools import chain, islice
 import re
 
 from .waveform import waveform
 from .analyze import value
 
+DEFAULT_LIMIT = 1_048_576
 ADDRESS = ("id", "addr", "len", "size", "burst")
 FIELDS = dict(aw=ADDRESS, ar=ADDRESS, w=("last","strb"), b=("id","resp"),
               r=("id","resp","last"))
@@ -48,7 +50,9 @@ def lane_value(bits, lane):
 
 
 def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=4096,
-            readback=False):
+            readback=False, max_bytes=DEFAULT_LIMIT):
+    if max_bytes < 1:
+        raise ValueError('Readback byte limit must be positive')
     with waveform(path) as wave:
         choices = dict(buses(wave))
         if interface is None and len(choices)==1:
@@ -89,9 +93,8 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
             for group in responses.values():
                 group.clear()
 
-        wanted = {v for k,v in pins.items() if k not in ("wdata","rdata")} | {rst}
-        if readback:
-            wanted.update((pins["wdata"], pins["rdata"]))
+        wanted = set(pins.values()) | {rst}
+        edge = 0
         for edge,(tick,state) in enumerate(wave.edges(clk,wanted),1):
             if rst and state.get(rst)!="1":
                 if state.get(rst)!="0":
@@ -110,10 +113,43 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     issue(ch,"unknown")
                     unknown = True
                     continue
+                if valid and ch in ("w", "r") and (not ready or ch in held):
+                    raw = state.get(pins[ch+"data"], "x").rjust(bits, "x")
+                    mask = fields.get("strb", (1 << lanes)-1)
+                    if ch == "r":
+                        queue = responses["r"].get(fields["id"])
+                        if queue and queue[0]["bytes_per_beat"] <= lanes:
+                            start, end = beat_span(queue[0])
+                            mask = ((1 << (end-start))-1) << (start % lanes)
+                    # Only compare lanes active on both offers. Metadata changes
+                    # (including WSTRB) are reported independently.
+                    fields["mask"] = mask
+                    payload = 0
+                    while mask:
+                        bit = mask & -mask
+                        lane = bit.bit_length()-1
+                        byte = lane_value(raw, lane)
+                        if byte is None:
+                            issue(ch, "unknown", signal=ch+"data", lane=lane)
+                            unknown = True
+                            break
+                        payload |= byte << (8*lane)
+                        mask ^= bit
+                    if mask:
+                        continue
+                    fields["data"] = payload
                 if ch in held and fields!=held[ch]:
                     if valid:
-                        changes = {ch+k:[held[ch][k],v] for k,v in fields.items() if held[ch][k]!=v}
-                        issue(ch,"changed",changes=changes)
+                        old = held[ch]
+                        changes = {ch+k:[old[k],v] for k,v in fields.items()
+                                   if k not in ("data", "mask") and old[k] != v}
+                        if "data" in fields:
+                            common = old["mask"] & fields["mask"]
+                            enabled = sum(255 << (8*i) for i in range(lanes) if common >> i & 1)
+                            if (old["data"] ^ fields["data"]) & enabled:
+                                changes[ch+"data"] = [old["data"], fields["data"]]
+                        if changes:
+                            issue(ch,"changed",changes=changes)
                     else:
                         issue(ch,"withdrawn")
                 held.pop(ch,None)
@@ -216,6 +252,10 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                         if not write["strb"] >> (addr%lanes) & 1:
                             continue
                         if addr not in changes:
+                            if (addr not in memory and addr not in inflight
+                                    and len(memory) + len(inflight) >= max_bytes):
+                                raise ValueError(f"Incomplete readback at edge {edge}. "
+                                                 f"Increase --max-readback-bytes above {max_bytes}")
                             memory.pop(addr,None)
                             if inflight[addr]:
                                 ambiguous.add(addr)
@@ -231,5 +271,8 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     responses["b"].setdefault(tx["id"],deque()).append(aw.popleft())
             if len(data)>depth:
                 raise ValueError(f"Unpaired write data depth exceeded at edge {edge}")
-        return dict(name=interface,stats=stats,counts=dict(counts),events=events,
+        queues = chain([aw], responses["b"].values(), responses["r"].values())
+        outstanding = [dict(channel=t["channel"], address_edge=t["address_edge"])
+                       for t in islice(chain.from_iterable(queues), limit)]
+        return dict(name=interface,edges=edge,outstanding=outstanding,stats=stats,counts=dict(counts),events=events,
                     transactions=txs,pending=dict(pending,unpaired_w=len(data)),held=sorted(held))

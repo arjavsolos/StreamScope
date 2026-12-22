@@ -8,6 +8,22 @@ from .analyze import analyze
 from .waveform import waveform
 
 
+def distinct(paths):
+    for i, path in enumerate(paths):
+        for other in paths[:i]:
+            if (path.resolve() == other.resolve() or
+                    (path.exists() and other.exists() and path.samefile(other))):
+                raise ValueError("Use distinct input and output paths")
+
+
+def publish(path, text):
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory(dir=path.parent) as directory:
+        staged = Path(directory)/"report"
+        staged.write_text(text, encoding="utf-8")
+        staged.replace(path)
+
+
 def main(argv=None):
     cli = argparse.ArgumentParser(prog="streamscope")
     sub = cli.add_subparsers(dest="action", required=True)
@@ -50,6 +66,7 @@ def main(argv=None):
     sva.add_argument("file", type=Path)
     sva.add_argument("--interface")
     sva.add_argument("--out", type=Path, required=True)
+    from .axi4 import DEFAULT_LIMIT as axi_limit
     for command, description in (("apb","Inspect a single APB3 peripheral"),
                                  ("axil","Check AXI4-Lite transfers"),
                                  ("axi4","Reconstruct AXI4 bursts by ID")):
@@ -62,10 +79,12 @@ def main(argv=None):
         bus.add_argument("--limit",type=int,default=100)
         bus.add_argument("--strict",action="store_true")
         if command == "axi4":
+            bus.add_argument("--max-readback-bytes", type=int, default=axi_limit,
+                             help="Limit distinct tracked RAM bytes")
             bus.add_argument("--readback", action="store_true", help="Compare reads with observed RAM writes")
+        bus.add_argument("--require-drained", action="store_true")
         if command != "apb":
             bus.add_argument("--depth", type=int, default=4096)
-            bus.add_argument("--require-drained", action="store_true")
             bus.add_argument("--fail-on-error", action="store_true")
     listing = sub.add_parser("list", help="Discover stream names")
     listing.add_argument("file", type=Path)
@@ -135,16 +154,19 @@ def main(argv=None):
             inspect = {"apb":apb, "axil":axil, "axi4":axi4}[args.action].inspect
             extra = {"depth":args.depth} if args.action != "apb" else {}
             if args.action == "axi4":
-                extra["readback"] = args.readback
+                extra.update(readback=args.readback, max_bytes=args.max_readback_bytes)
             result = inspect(args.file, interface=args.interface, clock=args.clock,
                              reset_n=args.reset_n, limit=args.limit, **extra)
             if args.json:
-                if args.json.resolve()==args.file.resolve():
-                    raise ValueError("Use a separate output")
-                args.json.write_text(json.dumps(result,indent=2),encoding="utf-8")
+                distinct([args.file, args.json])
+                publish(args.json, json.dumps(result, indent=2))
             print(result["name"],result["stats"],result["counts"])
             for event in result["events"][:5]:
                 print(event)
+            if args.action == "apb" and result["pending"]:
+                print("Incomplete APB request")
+                if args.require_drained:
+                    return 1
             if args.action != "apb":
                 print("Pending",result["pending"],"held",result["held"])
                 for tx in result["transactions"][:5]:
@@ -194,9 +216,7 @@ def main(argv=None):
         paths = [args.file] + ([args.db] if args.db else []) + ([args.json] if args.json else []) + ([] if args.no_html else [args.html])
         if args.map:
             paths.append(args.map)
-        if (len(set(p.resolve() for p in paths)) != len(paths) or
-                any(a.exists() and b.exists() and a.samefile(b) for i,a in enumerate(paths) for b in paths[i+1:])):
-            raise ValueError("Use distinct input and output paths")
+        distinct(paths)
         with transactions.record(args.db) as writer:
             report = analyze(args.file, writer=writer, pressure=args.pressure, clock_mhz=args.clock_mhz, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
                          reset_high=args.reset_high, no_reset=args.no_reset,
@@ -207,10 +227,10 @@ def main(argv=None):
                                       [(p["name"], json.dumps(p["counts"])) for p in report["streams"]])
         if not args.no_html:
             from .report import render
-            args.html.write_text(render(report), encoding="utf-8")
+            publish(args.html, render(report))
             print("Report", args.html)
         if args.json:
-            args.json.write_text(json.dumps(report, indent=2), encoding="utf-8")
+            publish(args.json, json.dumps(report, indent=2))
         print(report["edges"], "edges of", report["clock"], "· time unit", report["scale"])
         failed = missing = False
         for port in report["streams"]:
@@ -234,6 +254,9 @@ def main(argv=None):
             for e in port["events"][:5]:
                 print(f"  @{e['time']} {e['kind']} — {e['detail']}")
                 print("   ", e["hint"])
+            if args.require_drained and port["pending"]:
+                print("Incomplete offer", port["name"])
+                missing = True
             failed |= bool(port["counts"] or not s["cycles"])
         if report["pressure"]:
             flow = report["pressure"]

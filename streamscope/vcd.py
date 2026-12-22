@@ -160,6 +160,8 @@ class VCD:
     def edges(self, clock, wanted):
         state = {}
         for stamp, delta in self.changes(wanted | {clock}):
+            if delta.get(clock) in ("x", "z") and state.get(clock) in ("0", "1"):
+                raise ValueError(f"Clock became unknown at tick {stamp}. Incomplete capture.")
             if state.get(clock) == "0" and delta.get(clock) == "1":
                 # Same-time nonblocking assignments describe the NEXT cycle.
                 yield stamp, state

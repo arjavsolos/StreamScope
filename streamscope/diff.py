@@ -28,7 +28,7 @@ def compare_port(name, old, new, left, right, strict):
             break
         if timing is None and (x[2], x[4]) != (y[2], y[4]):
             timing = dict(beat=x[0], edges=[x[2],y[2]], waits=[x[4],y[4]])
-    incomplete = bool(a["unknown"] or b["unknown"] or not a["beats"] or not b["beats"])
+    incomplete = bool(old["pending"] or new["pending"] or a["unknown"] or b["unknown"] or not a["beats"] or not b["beats"])
     failed = (incomplete or growth or mismatch or rates[1] < rates[0] or
               waits[1] > waits[0] or (strict and timing))
     return dict(name=name, passed=not failed, incomplete=incomplete,
@@ -63,7 +63,7 @@ def run(args):
                 before, after = p[key]
                 print(" ", key.replace("_"," "), before, "→", after)
             if p["incomplete"]:
-                print("  Inconclusive comparison. Unknown samples or no accepted transfers.")
+                print("  Inconclusive comparison. Pending offer, unknown samples or no accepted transfers.")
             for kind, count in p["increased_findings"].items():
                 print(f"  {kind} findings +{count}")
             timing = p["first_timing_change"]

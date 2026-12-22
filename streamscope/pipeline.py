@@ -48,9 +48,16 @@ def diagnose(a, b, left, right, previous):
 def compare(db, source, sink, budget):
     left, right = rows(db, source), rows(db, sink)
     result = dict(source=source, sink=sink, matched=0, max_latency=None, issue=None)
+    boundaries = iter(db.execute(
+        "SELECT edge, reason FROM boundaries WHERE stream IN (?,?) ORDER BY edge", (source, sink)))
+    boundary = next(boundaries, None)
     previous = None
     for a, b in zip_longest(left, right):
-        if a is None or b is None or a[5:] != b[5:] or b[2] < a[2]:
+        while a and boundary and boundary[0] < a[2]:
+            boundary = next(boundaries, None)
+        if a and b and boundary and boundary[0] <= b[2]:
+            reason = f"Interrupted by {boundary[1]} at edge {boundary[0]}"
+        elif a is None or b is None or a[5:] != b[5:] or b[2] < a[2]:
             reason = diagnose(a, b, left, right, previous)
         else:
             delay = b[2] - a[2]
@@ -108,9 +115,18 @@ def run(args):
     with closing(sqlite3.connect(args.database.resolve().as_uri()+"?mode=ro", uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("BEGIN")
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not {"interfaces", "boundaries"} <= tables:
+            raise ValueError("Rebuild the database with analyze --db to record reset boundaries")
+        metadata = {}
         for name in names:
+            metadata[name] = db.execute("SELECT width,pending FROM interfaces WHERE stream=?", (name,)).fetchone()
+            if not metadata[name]:
+                raise ValueError(f"Missing interface metadata for {name}")
             if not db.execute("SELECT 1 FROM beats WHERE stream=? LIMIT 1", (name,)).fetchone():
                 raise ValueError(f"No accepted transfers for {name}")
+        if len({row[0] for row in metadata.values()}) != 1:
+            raise ValueError("Pipeline requires equal widths. Use analyze --track for width conversion.")
         findings = {}
         if args.strict:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='findings'").fetchone():
@@ -120,6 +136,8 @@ def run(args):
                 if not row:
                     raise ValueError(f"Missing findings for {name}")
                 counts = json.loads(row[0])
+                if metadata[name][1]:
+                    counts["pending"] = 1
                 if counts:
                     findings[name] = counts
         links = [compare(db, a, b, args.max_latency) for a, b in zip(names, names[1:])]

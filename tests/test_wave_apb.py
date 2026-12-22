@@ -58,3 +58,12 @@ class APB(unittest.TestCase):
     def test_reset_and_shared_enable(self):
         p = self.trace("","0r","1r 0a 1b","1a 0b","1b xc")
         self.assertEqual(p["counts"],{"unknown ready":1})
+
+    def test_drain_gate(self):
+        from contextlib import redirect_stdout
+        from streamscope.__main__ import main
+        import io
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            path = Path(tmp)/"bus.vcd"
+            path.write_text(HEADER + "#5 1!")
+            self.assertEqual(main(["apb", str(path), "--require-drained"]), 1)

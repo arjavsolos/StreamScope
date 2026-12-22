@@ -16,7 +16,7 @@ svg{width:100%;height:75px;background:#f4f9fc}small{color:#526a80}#info{overflow
 </style>
 <header><b>StreamScope / AXI4 memory</b> · <span id="name"></span></header>
 <main><section><h2 id="stats"></h2><p id="coverage"></p><p id="scope"></p><div id="events"></div></section>
-<section><h2>Outstanding bursts</h2><small>Blue reads · green writes · address acceptance to completion, by rising edge. Chart includes saved completions only.</small>
+<section><h2>Outstanding bursts</h2><small>Blue reads · green writes · address acceptance to completion, by rising edge. Chart includes saved completions and unfinished bursts through the final edge.</small>
 <svg id="chart" viewBox="0 0 1000 80" preserveAspectRatio="none"></svg>
 <div id="axis"></div></section>
 <section><h2>Address map</h2><p id="info">Select a burst below.</p><div id="map"></div>
@@ -37,20 +37,21 @@ const title=t=>t.channel==='ar'?'Read':'Write';
 text('name',data.name);
 text('stats',s.reads+' reads · '+s.writes+' writes · peak '+s.peak_reads+' reads / '+s.peak_writes+' writes · '+s.errors+' response errors');
 text('coverage',s.checked_bytes==null?'RAM readback disabled':s.checked_bytes+' bytes checked · '+s.skipped_bytes+' skipped');
-text('scope',tx.length+' saved bursts · '+events.length+' of '+Object.values(data.counts).reduce((x,y)=>x+y,0)+' findings shown · pending reads '+(data.pending.reads||0)+' / writes '+(data.pending.writes||0)+' · unpaired W '+data.pending.unpaired_w+' · held '+(data.held.join(', ')||'none'));
-const end=Math.max(1,...tx.map(t=>t.response_edge)),peak=Math.max(1,s.peak_reads,s.peak_writes);
+text('scope',data.outstanding.length+' unfinished bursts plotted · '+tx.length+' saved bursts · '+events.length+' of '+Object.values(data.counts).reduce((x,y)=>x+y,0)+' findings shown · pending reads '+(data.pending.reads||0)+' / writes '+(data.pending.writes||0)+' · unpaired W '+data.pending.unpaired_w+' · held '+(data.held.join(', ')||'none'));
+const end=Math.max(1,data.edges),peak=Math.max(1,s.peak_reads,s.peak_writes);
 text('axis','Edges 1 – '+end+' · vertical scale 0 – '+peak);
 for(const ch of ['ar','aw']){
  const steps=new Map();
- for(const t of tx.filter(t=>t.channel===ch)){
-  for(const [edge,d] of [[t.address_edge,1],[t.response_edge,-1]])steps.set(edge,(steps.get(edge)||0)+d);
+ for(const t of tx.concat(data.outstanding).filter(t=>t.channel===ch)){
+  steps.set(t.address_edge,(steps.get(t.address_edge)||0)+1);
+  if(t.response_edge!=null)steps.set(t.response_edge,(steps.get(t.response_edge)||0)-1);
  }
  let level=0,path='M0 77';
  for(const [edge,d] of [...steps].sort((a,b)=>a[0]-b[0])){
   level+=d;path+=' H'+(1000*edge/end)+' V'+(77-73*level/peak);
  }
  const line=document.createElementNS('http://www.w3.org/2000/svg','path');
- for(const [k,v] of Object.entries({d:path,fill:'none',stroke:color[ch],'stroke-width':2}))line.setAttribute(k,v);
+ for(const [k,v] of Object.entries({d:path+' H1000',fill:'none',stroke:color[ch],'stroke-width':2}))line.setAttribute(k,v);
  $('chart').append(line);
 }
 function span(t,i){
