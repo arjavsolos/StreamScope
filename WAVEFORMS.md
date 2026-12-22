@@ -525,3 +525,44 @@ filter by its first byte. The local report saves up to 2,000 completed
 bursts and 2,000 events. Its timeline and outstanding graph use only saved
 completions. Peak counts include the full capture. Save report preserves
 the interactive view locally.
+
+### Reduce a failure and replay it without the original waveform
+
+From the repository root with a fresh output directory, try
+
+```sh
+python -m streamscope demo example.vcd
+python -m streamscope repro example.vcd example-case --protocol axis --clock top.clk --reset-n top.reset_n --interface top.m_axis
+python -m streamscope replay example-case --junit replay.xml
+```
+
+For the external RAM benchmark, first run `bash benchmarks/axi_ram/run.sh`.
+
+```sh
+python -m streamscope repro build/axi_ram/corrupt/bus.vcd ram-case --protocol axi4 --interface bench.s_axi --clock bench.clk --reset-n bench.reset_n
+python -m streamscope replay ram-case
+```
+
+Use `axis` for AXI4-Stream, `axil` for AXI4-Lite or `axi4` (default) for
+ordinary single-writer RAM. AXI4 extraction enables readback, so avoid
+peripherals, hidden writes and cache aliases. Supply the exact discovered
+interface, clock and active-low reset names. Start before the relevant
+requests and keep enough free space for the sampled prefix.
+
+Open index.html locally. Keep it with trace.vcd and case.json. The case
+contains raw signal values including disabled lanes. Review it before
+sharing. Each run selects the first finding, tries a short window with
+request context and widens it as needed up to the entire prefix. This
+does not guarantee a minimal trace. In the RAM benchmark the original
+1,773 edges reduce to 319. Byte 0x20AA still differs at the final edge.
+
+The trace renames the bus to replay.bus and samples before rising edges.
+Each saved edge is two synthetic ticks apart. Use the manifest for
+original coordinates. Inter-edge transitions, internal RTL state, logic
+outside the interface and later faults are omitted. Replaying checks
+the recorded observation against StreamScope. Testing a fix requires
+resimulating the design with the original stimulus.
+
+Replay exits 0 when the first finding matches, 1 for a changed or absent
+finding, and 2 for input errors. A passing JUnit test means the expected
+failure still reproduces. Choose a fresh XML filename for each run.
