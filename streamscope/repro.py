@@ -2,13 +2,15 @@
 import json
 from pathlib import Path
 from . import axi4
+from .analyze import analyze
 from .waveform import waveform
 
 
 def parser(sub):
     check = sub.add_parser("replay", help="Verify a saved failure case")
     check.add_argument("case",type=Path)
-    p = sub.add_parser("repro", help="Extract an AXI4 interface into a sampled VCD")
+    p = sub.add_parser("repro", help="Extract a failing interface into a sampled VCD")
+    p.add_argument("--protocol",choices=("axi4","axis"),default="axi4")
     p.add_argument("file", type=Path)
     p.add_argument("output", type=Path)
     p.add_argument("--interface", required=True)
@@ -20,7 +22,10 @@ def extract(args, target, first=1, last=None):
     with waveform(args.file) as wave, target.open("x", encoding="ascii") as out:
         clk = wave.signal(args.clock, ())
         rst = wave.signal(args.reset_n, ())
-        pins = dict(axi4.buses(wave)).get(args.interface)
+        if args.protocol=="axis":
+            pins = next((p.pins for p in wave.ports([args.interface])),None)
+        else:
+            pins = dict(axi4.buses(wave)).get(args.interface)
         if not pins:
             raise ValueError("Unknown interface")
         pins = {"reset_n":rst, **{"bus_"+k:v for k,v in pins.items()}}
@@ -48,12 +53,17 @@ def extract(args, target, first=1, last=None):
         return count
 
 
-def inspect(path, interface, clock, reset_n):
+def inspect(path, interface, clock, reset_n, protocol):
+    if protocol=="axis":
+        report = analyze(path,interfaces=[interface],clock=clock,reset_n=reset_n,limit=1)
+        events = report["streams"][0]["events"]
+        return dict(events=[{k:v for k,v in e.items() if k not in ("window","hint")}
+                            for e in events],transactions=[])
     return axi4.inspect(path,interface=interface,clock=clock,reset_n=reset_n,readback=True)
 
 
-def replay(path):
-    return inspect(path,"replay.bus","replay.clk","replay.reset_n")
+def replay(path,protocol):
+    return inspect(path,"replay.bus","replay.clk","replay.reset_n",protocol)
 
 
 def normalize(event, first):
@@ -62,7 +72,7 @@ def normalize(event, first):
 
 
 def run(args):
-    original = inspect(args.file,args.interface,args.clock,args.reset_n)
+    original = inspect(args.file,args.interface,args.clock,args.reset_n,args.protocol)
     if not original["events"]:
         raise ValueError("No finding to reproduce")
     fault = original["events"][0]
@@ -77,7 +87,7 @@ def run(args):
             first = tx["address_edge"]
     while True:
         count = extract(args,path,first,fault["edge"])
-        result = replay(path)
+        result = replay(path,args.protocol)
         event = next(iter(result["events"]),None)
         if event and normalize(event,first) == normalize(fault,1):
             break
@@ -85,7 +95,7 @@ def run(args):
             raise ValueError("Extracted trace did not reproduce the finding")
         path.unlink()
         first = max(1, fault["edge"]-count*4+1)
-    manifest = dict(interface=args.interface,original=fault,expected=event,first_edge=first,edges=count)
+    manifest = dict(protocol=args.protocol,interface=args.interface,original=fault,expected=event,first_edge=first,edges=count)
     (args.output/"case.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     print(fault["kind"],"at original edge",fault["edge"],"reproduced in",count,"edges")
     return 0
@@ -95,7 +105,10 @@ def check(args):
     manifest = json.loads((args.case/"case.json").read_text(encoding="utf-8"))
     if not isinstance(manifest,dict) or not isinstance(manifest.get("expected"),dict):
         raise ValueError("Missing expected finding")
-    result = replay(args.case/"trace.vcd")
+    protocol = manifest.get("protocol","axi4")
+    if protocol not in ("axis","axi4"):
+        raise ValueError("Unknown case protocol")
+    result = replay(args.case/"trace.vcd",protocol)
     actual = next(iter(result["events"]),None)
     if actual != manifest["expected"]:
         print("Changed finding",actual)
