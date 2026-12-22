@@ -21,15 +21,21 @@ label{display:block;margin-top:12px}nav,#bar{padding:10px 3%;background:white}if
 <main id="home">
 <h1>Inspect a simulation</h1>
 <p>Find stalled transfers, compare payloads and trace a pipeline. Your waveform stays on this computer.</p>
+<label>Analysis <select id="mode"><option value="stream">AXI4-Stream</option><option value="memory">AXI4 memory</option></select></label>
+<div id="mem" hidden>
+<label>Interface <input id="bus" placeholder="Auto or bench.s_axi"></label>
+<label>Active-low reset <input id="reset_n" placeholder="Auto or bench.reset_n"></label>
+<label><input id="readback" type="checkbox"> Check RAM readback (single writer, no hidden updates)</label>
+</div>
 <div id="drop"><svg width="100" height="50" viewBox="0 0 100 50"><path stroke="#008577" stroke-width="3" fill="none" d="M0 14H20V3H55V14H80V3H100M0 42H34V30H64V42H90V30H100"/></svg>
 <h2>Drop a VCD waveform here</h2>
 <p>Uncompressed VCD up to 100 MiB · Use the CLI for larger or FST files</p>
 <input type="file" id="file" accept=".vcd" hidden><button class="primary" id="pick">Choose VCD</button> <button id="demo">Try fault demo</button></div>
-<details><summary>Signal settings</summary><div class="row">
+<div class="row">
 <label>Clock <input id="clock" placeholder="Auto or top.clk"></label>
-<label>Active-high reset <input id="rst" placeholder="Auto or top.rst"></label>
+<div id="axis"><label>Active-high reset <input id="rst" placeholder="Auto or top.rst"></label>
 <label><input type="checkbox" id="generic"> Generic ready/valid triplets only</label>
-</div><p>Generic mode infers data, valid and ready by name. Verify the mapping before drawing conclusions. Sidebands are omitted.</p></details>
+<p>Generic mode infers data, valid and ready by name. Verify the mapping before drawing conclusions. Sidebands are omitted.</p></div></div>
 </main>
 <section hidden id="workspace">
 <div id="bar" class="row"><select aria-label="Pipeline stage" id="stage"></select><button id="add">Add stage</button><span id="path"></span><button id="clear">Clear</button><button class="primary" id="compare">Compare path</button></div>
@@ -63,19 +69,19 @@ async function analyze(file){
  $('status').textContent='Choose an uncompressed .vcd file up to 100 MiB.';return}
  busy=true;path();$('status').textContent='Analyzing locally…';
  try{
- const options=file?{clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,start:Number($('start').value),stages}:{demo:true};
+ const options=file?{memory:$('mode').value==='memory',bus:$('bus').value.trim(),reset_n:$('reset_n').value.trim(),readback:$('readback').checked,clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,start:Number($('start').value),stages}:{demo:true};
  const response=await fetch('/',{method:'POST',body:file||'',headers:{'X-Session':'TOKEN_HERE','X-Options':encodeURIComponent(JSON.stringify(options))}});
  const data=await response.json();
  if(!response.ok)throw Error(data.error);
  current=data;source=file;
  $('home').hidden=true;$('workspace').hidden=false;$('reset').hidden=false;
- $('status').textContent=[file?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers'+(data.total>50000?' (table shows first 50,000)':'')].join(' · ');
+ $('status').textContent=data.reports.Memory?file.name+' · '+data.total+' completed bursts · '+data.findings+' findings recorded':[file?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers'+(data.total>50000?' (table shows first 50,000)':'')].join(' · ');
  $('stage').replaceChildren(...data.ports.map(n=>new Option(n,n)));
  $('bar').style.display=data.ports.length>1?'flex':'none';
- $('tabs').replaceChildren($('range'),$('download'));$('range').hidden=!file;
+ $('tabs').replaceChildren($('range'),$('download'));$('range').hidden=!file||!!data.reports.Memory;
  for(const name of Object.keys(data.reports)){
  const b=document.createElement('button');b.textContent=name;b.onclick=()=>show(data,name);$('download').before(b)}
- show(data,data.reports.Pipeline?'Pipeline':'Diagnostics');
+ show(data,data.reports.Memory?'Memory':data.reports.Pipeline?'Pipeline':'Diagnostics');
  }catch(e){$('status').textContent=e.message}
  finally{busy=false;path();$('file').value=''}
 }
@@ -86,6 +92,8 @@ $('compare').onclick=()=>analyze(source);
 $('pick').onclick=()=>$('file').click();
 $('file').onchange=e=>{if(e.target.files.length)analyze(e.target.files[0])};
 $('demo').onclick=()=>analyze(null);
+$('mode').onchange=()=>{const m=$('mode').value==='memory';$('mem').hidden=!m;$('axis').hidden=m;$('demo').hidden=m};
+$('mode').onchange();
 $('reset').onclick=()=>location.reload();
 $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')};
 $('drop').ondragleave=()=>$('drop').classList.remove('over');

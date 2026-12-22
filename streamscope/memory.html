@@ -1,0 +1,126 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StreamScope · AXI4 memory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f7;color:#152f44;font:15px/1.5 system-ui}
+main{max-width:1200px;margin:auto;padding:18px}header{background:#10283a;color:white;padding:16px 4%;overflow-wrap:anywhere}
+h1,h2,p{margin:6px 0 10px}h2{font-size:18px}section{background:white;border:1px solid #d1dce4;padding:16px;margin-bottom:12px;border-radius:12px}
+button,input,select{font:inherit;padding:6px 10px;border-radius:6px;background:white;color:inherit;border:1px solid #bbcbd6;max-width:100%}
+button{cursor:pointer}button:hover,.chosen{background:#daf4ee}#events{max-height:145px;overflow:auto}
+#events button,.fault{color:#912916;background:#ffede6;margin:2px;overflow-wrap:anywhere}
+#map{display:flex;gap:4px;overflow:auto;padding:6px 0}#map button{min-width:108px;font:13px monospace}
+#list{overflow:auto;max-height:390px}table{width:100%;border-collapse:collapse;white-space:nowrap}
+td,th{text-align:left;padding:6px 10px;border-bottom:1px solid #dfebef}th{background:#edf3f8;position:sticky;top:0;z-index:1}
+.track{min-width:200px;background:#eaf0f5;height:12px;border-radius:4px}i{display:block;height:100%;border-radius:4px}
+svg{width:100%;height:75px;background:#f4f9fc}small{color:#526a80}#info{overflow-wrap:anywhere}
+</style>
+<header><b>StreamScope / AXI4 memory</b> · <span id="name"></span></header>
+<main><section><h2 id="stats"></h2><p id="coverage"></p><p id="scope"></p><div id="events"></div></section>
+<section><h2>Outstanding bursts</h2><small>Blue reads · green writes · address acceptance to completion, by rising edge. Chart includes saved completions only.</small>
+<svg id="chart" viewBox="0 0 1000 80" preserveAspectRatio="none"></svg>
+<div id="axis"></div></section>
+<section><h2>Address map</h2><p id="info">Select a burst below.</p><div id="map"></div>
+<small>Declared byte ranges per beat, before write strobes. Red marks a recorded readback discrepancy.</small></section>
+<section><h2>Transaction timeline</h2>
+<label>Direction <select id="dir"><option value="">Both</option><option value="ar">Read</option><option value="aw">Write</option></select></label>
+<label>ID <input id="id" size="6"></label> <label>Byte address <input id="addr" placeholder="0x20aa" size="14"></label>
+<button id="clear">Clear filters</button><p id="count"></p>
+<div id="list"><table><thead><tr><th>Burst</th><th>ID</th><th>Start</th><th>Beats</th><th>Edges</th><th>Cycles</th><th>Timeline</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section></main>
+<script>
+const data=/*REPORT*/;
+const $=id=>document.getElementById(id), text=(id,v)=>$(id).textContent=v;
+const hex=v=>v==null?'unknown':'0x'+BigInt(v).toString(16).toUpperCase();
+const {transactions:tx,events,stats:s}=data;
+const color={ar:'#256ac1',aw:'#00836c'};
+const title=t=>t.channel==='ar'?'Read':'Write';
+text('name',data.name);
+text('stats',s.reads+' reads · '+s.writes+' writes · peak '+s.peak_reads+' reads / '+s.peak_writes+' writes · '+s.errors+' response errors');
+text('coverage',s.checked_bytes==null?'RAM readback disabled':s.checked_bytes+' bytes checked · '+s.skipped_bytes+' skipped');
+text('scope',tx.length+' saved bursts · '+events.length+' of '+Object.values(data.counts).reduce((x,y)=>x+y,0)+' findings shown · pending reads '+(data.pending.reads||0)+' / writes '+(data.pending.writes||0)+' · unpaired W '+data.pending.unpaired_w+' · held '+(data.held.join(', ')||'none'));
+const end=Math.max(1,...tx.map(t=>t.response_edge)),peak=Math.max(1,s.peak_reads,s.peak_writes);
+text('axis','Edges 1 – '+end+' · vertical scale 0 – '+peak);
+for(const ch of ['ar','aw']){
+ const steps=new Map();
+ for(const t of tx.filter(t=>t.channel===ch)){
+  for(const [edge,d] of [[t.address_edge,1],[t.response_edge,-1]])steps.set(edge,(steps.get(edge)||0)+d);
+ }
+ let level=0,path='M0 77';
+ for(const [edge,d] of [...steps].sort((a,b)=>a[0]-b[0])){
+  level+=d;path+=' H'+(1000*edge/end)+' V'+(77-73*level/peak);
+ }
+ const line=document.createElementNS('http://www.w3.org/2000/svg','path');
+ for(const [k,v] of Object.entries({d:path,fill:'none',stroke:color[ch],'stroke-width':2}))line.setAttribute(k,v);
+ $('chart').append(line);
+}
+function span(t,i){
+ const base=BigInt(t.address),size=BigInt(t.bytes_per_beat),step=BigInt(i)*size,n=BigInt(t.beats)*size;
+ let a=base;
+ if(t.burst===1&&i)a=base/size*size+step;
+ if(t.burst===2)a=base/n*n+(base+step)%n;
+ return [a,a/size*size+size-1n];
+}
+function covers(t,a){
+ for(let i=0;i<t.beats;i++){const [l,h]=span(t,i);if(l<=a&&a<=h)return true}
+ return false;
+}
+function matches(t,e){
+ return t.channel==='ar'&&String(t.id)===String(e.id)&&e.edge>t.address_edge&&e.edge<=t.response_edge&&
+ ['readback','unknown_read'].includes(e.kind)&&covers(t,BigInt(e.address));
+}
+const faults=new Map();
+for(const e of events){
+ const b=document.createElement('button');
+ b.textContent=e.kind+' · '+e.channel.toUpperCase()+' edge '+e.edge+(e.address==null?'':' · '+hex(e.address))+
+   (e.expected!=null&&e.address!=null?' · expected '+hex(e.expected)+' / observed '+hex(e.actual):'');
+ const target=tx.find(t=>matches(t,e))||tx.find(t=>t.channel===e.channel&&t.address_edge===e.edge);
+ if(target){
+  if(matches(target,e)){
+   if(!faults.has(target))faults.set(target,new Set());
+   faults.get(target).add(e.beat);
+  }
+  b.onclick=()=>{clearFilters();draw(target);$('map').scrollIntoView({block:'nearest'})};
+ }else b.disabled=true;
+ $('events').append(b);
+}
+function select(t){
+ text('info',title(t)+' ID '+t.id+' · '+['FIXED','INCR','WRAP','reserved'][t.burst]+' · '+t.received+' of '+t.beats+' beats · '+t.bytes_per_beat+' bytes/beat · '+t.errors+' errors');
+ $('map').replaceChildren();
+ for(let i=0;i<t.beats;i++){
+  const [a,z]=span(t,i),b=document.createElement('button');
+  b.textContent='#'+(i+1)+' '+hex(a)+'–'+hex(z);
+  if(faults.get(t)?.has(i+1))b.className='fault';
+  b.onclick=()=>{$('addr').value=hex(a);draw(t)};
+  $('map').append(b);
+ }
+ const bad=$('map').querySelector('.fault');
+ $('map').scrollLeft=bad?bad.offsetLeft-$('map').offsetLeft:0;
+}
+function clearFilters(){for(const k of ['dir','id','addr'])$(k).value=''}
+function draw(focus){
+ $('rows').replaceChildren();
+ const address=$('addr').value.trim(),id=$('id').value.trim();
+ const valid=v=>!v||/^(0x[0-9a-f]+|[0-9]+)$/i.test(v);
+ const list=tx.filter(t=>(!$('dir').value||t.channel===$('dir').value)&&valid(id)&&valid(address)&&
+   (!id||BigInt(id)===BigInt(t.id))&&(!address||covers(t,BigInt(address))));
+ text('count',list.length+' matching bursts');
+ const current=list.includes(focus)?focus:list[0];
+ if(current)select(current);else{$('map').replaceChildren();text('info','No matching burst')}
+ for(const t of list){
+  const r=$('rows').insertRow(),b=document.createElement('button');
+  if(t===current)r.className='chosen';
+  b.textContent=title(t);if(faults.has(t))b.className='fault';
+  b.onclick=()=>{for(const row of $('rows').rows)row.className='';r.className='chosen';select(t)};
+  r.insertCell().append(b);
+  for(const v of [t.id,hex(t.address),t.received+'/'+t.beats,t.address_edge+'–'+t.response_edge,t.cycles])r.insertCell().textContent=v;
+  const bar=document.createElement('div'),mark=document.createElement('i');
+  bar.className='track';mark.style.cssText='background:'+color[t.channel]+';margin-left:'+100*t.address_edge/end+'%;width:'+100*t.cycles/end+'%;min-width:2px';
+  bar.append(mark);r.insertCell().append(bar);
+ }
+ const chosen=$('rows').querySelector('.chosen');
+ $('list').scrollTop=chosen?chosen.offsetTop-$('rows').offsetTop:0;
+}
+for(const k of ['dir','id','addr'])$(k).oninput=()=>draw();
+$('clear').onclick=()=>{clearFilters();draw()};
+draw(faults.keys().next().value);
+</script></html>

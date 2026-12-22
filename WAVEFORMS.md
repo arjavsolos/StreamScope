@@ -509,3 +509,19 @@ not a cache coherence or exclusive access model.
 The RAM benchmark also runs a corrupt case. The bench flips one observed
 bit at beat 43 of burst index 8 while checking the original RAM output
 separately. Expect one readback mismatch at byte address 0x20AA.
+
+### Inspect AXI4 memory in the local workspace
+
+Run `python -m streamscope app`, choose **AXI4 memory** and set the
+interface if discovery finds several buses. For the RAM benchmark enter
+`bench.s_axi`, clock `bench.clk` and active-low reset `bench.reset_n`.
+Enable RAM readback only under the assumptions above. Load
+`build/axi_ram/corrupt/bus.vcd` and select the mismatch at edge 619.
+Beat 43 spans 0x20A8 through 0x20AB. Search 0x20AA to see the write
+and read whose address ranges contain that byte.
+
+The map describes declared ranges before write strobes. Click a beat to
+filter by its first byte. The local report saves up to 2,000 completed
+bursts and 2,000 events. Its timeline and outstanding graph use only saved
+completions. Peak counts include the full capture. Save report preserves
+the interactive view locally.

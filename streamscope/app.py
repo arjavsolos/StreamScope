@@ -20,6 +20,14 @@ LIMIT = 100 * 1024**2
 
 def inspect_wave(root, wave, options):
     from .__main__ import main
+    if options.get("memory"):
+        from .axi4 import inspect
+        result = inspect(wave, interface=options.get("bus") or None,
+                         clock=options.get("clock") or None, reset_n=options.get("reset_n") or None,
+                         readback=bool(options.get("readback")), limit=2000)
+        stats = result["stats"]
+        return dict(reports={"Memory": render(result, "memory.html")}, ports=[result["name"]],
+                    total=stats["reads"]+stats["writes"], findings=sum(result["counts"].values()))
     db = root/"run.db"
     stages = options.get("stages", [])
     if not isinstance(stages, list) or not all(isinstance(s, str) for s in stages):

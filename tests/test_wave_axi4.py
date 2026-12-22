@@ -114,3 +114,15 @@ class MemoryBus(unittest.TestCase):
         r = inspect(wave,readback=True)
         self.assertFalse(r["counts"])
         self.assertEqual(r["stats"]["skipped_bytes"],4)
+
+    def test_memory_workspace(self):
+        from streamscope.app import inspect_wave
+        import json
+        wave = self.trace(dict(awvalid=1,wvalid=1,wstrb=15,wlast=1,wdata=1),
+                          dict(bvalid=1),dict(arvalid=1),dict(rvalid=1,rlast=1))
+        result = inspect_wave(wave.parent,wave,dict(memory=True,readback=True))
+        self.assertEqual((result["total"],result["findings"]),(2,1))
+        page = result["reports"]["Memory"]
+        data = json.loads(page.split("const data=",1)[1].split(";\n",1)[0])
+        self.assertEqual(data["events"][0]["kind"],"readback")
+        self.assertEqual(data["stats"]["checked_bytes"],4)
