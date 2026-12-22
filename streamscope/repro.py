@@ -6,6 +6,8 @@ from .waveform import waveform
 
 
 def parser(sub):
+    check = sub.add_parser("replay", help="Verify a saved failure case")
+    check.add_argument("case",type=Path)
     p = sub.add_parser("repro", help="Extract an AXI4 interface into a sampled VCD")
     p.add_argument("file", type=Path)
     p.add_argument("output", type=Path)
@@ -86,4 +88,17 @@ def run(args):
     manifest = dict(interface=args.interface,original=fault,expected=event,first_edge=first,edges=count)
     (args.output/"case.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     print(fault["kind"],"at original edge",fault["edge"],"reproduced in",count,"edges")
+    return 0
+
+
+def check(args):
+    manifest = json.loads((args.case/"case.json").read_text(encoding="utf-8"))
+    if not isinstance(manifest,dict) or not isinstance(manifest.get("expected"),dict):
+        raise ValueError("Missing expected finding")
+    result = replay(args.case/"trace.vcd")
+    actual = next(iter(result["events"]),None)
+    if actual != manifest["expected"]:
+        print("Changed finding",actual)
+        return 1
+    print("Reproduced",actual["kind"],"at replay edge",actual["edge"])
     return 0

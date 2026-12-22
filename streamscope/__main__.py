@@ -108,6 +108,8 @@ def main(argv=None):
         if args.action == "transactions":
             transactions.search(args)
             return 0
+        if args.action == "replay":
+            return repro.check(args)
         if args.action == "repro":
             return repro.run(args)
         if args.action == "app":
