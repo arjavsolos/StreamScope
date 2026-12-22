@@ -104,6 +104,8 @@ def run(args):
         first = max(1, fault["edge"]-count*4+1)
     manifest = dict(protocol=args.protocol,interface=args.interface,original=fault,expected=event,first_edge=first,edges=count)
     (args.output/"case.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
+    from .case_report import render
+    (args.output/"index.html").write_text(render(manifest),encoding="utf-8")
     print(fault["kind"],"at original edge",fault["edge"],"reproduced in",count,"edges")
     return 0
 
