@@ -10,7 +10,7 @@ builds the package, exercises its installed CLI, compares FST and VCD
 fault windows, tests generated assertions, runs five external simulations,
 compares RTL and Python fault masks and runs the hardware suite. It stops
 on the first unexpected exit. It regenerates local simulation results.
-Install a C/C++ toolchain, make, zlib and LZ4 development headers. See
+Install Icarus Verilog (iverilog and vvp), a C/C++ toolchain, make, zlib and LZ4 development headers. See
 `.github/workflows/streamscope-release.yml` for pinned simulator, synthesis
 and waveform reader versions. The workflow runs on pull requests and pushes
 to main. Confirm required status checks separately in branch settings.
@@ -30,11 +30,28 @@ python3 -m streamscope.scale --mb 100
 python3 -m streamscope.scale --mb 1000 --fabric
 ```
 
+## Stream tap simulator comparison
+
+Run `python3 -m benchmarks.parity.check` from the repository root.
+Both simulators run identical seeded inputs through the 32-bit tap.
+The first 2,048 three-edge trials isolate individual stalled offers.
+Another 64 sequences of 65 edges exercise repeated stalls, sticky faults
+and resets. A Python model computes all nine RTL outputs at every edge.
+StreamScope then reads each simulator's own VCD and must reproduce the
+expected event kinds, edge positions and aggregate counters.
+
+An additional eight-edge Icarus recording checks four-state decoding.
+The analyzer must ignore unknown disabled lanes, mark active X and Z
+data as unknown and detect a post-reset payload change. This last check
+covers the waveform analyzer. The synthesizable monitor has no X/Z detector.
+The short trials do not reach 32-bit saturation. Keep the reduced-width
+counter tests in `check.sh` for overflow coverage.
+
 ## Minimum evidence for each candidate
 
 | Area | Acceptance criterion | Remaining scope |
 | --- | --- | --- |
-| AXI4-Stream | All 1,024 qualifier and handshake combinations agree with the byte table. Parity checks match 2,048 fault masks against the RTL tap. Register run matches 512 beats, 64 packets and 1,920 bytes with zero pending. ZipCPU detects the expected latency violation. | Repeat with independent simulator traces and X/Z injection. |
+| AXI4-Stream | All 1,024 qualifier and handshake combinations agree with the byte table. Verilator and Icarus each match the independent reference over 10,304 edges. Icarus checks active and masked X/Z values. Register run matches 512 beats, 64 packets and 1,920 bytes with zero pending. ZipCPU detects the expected latency violation. | Exercise additional bus widths and longer four-state traces. |
 | AXI4-Lite | All five RAM scenarios pass their expected checks. Seed 1701 matches every changed field and edge across 128 read responses. | Review all five channel dependencies against Arm IHI 0022. |
 | AXI4 | Seed 1703 matches checked and skipped byte counts and exact mismatches for 256 single-beat writes and reads. RAM replay preserves the injected fault. | Keep exercising narrow stalled WDATA and RDATA with X/Z and partial strobes. Stress concurrent IDs and overlapping addresses. |
 | APB3 | Seed 1702 matches address, direction, data and waits for 64 single-select transactions. | Verify 32 GPIO writes and reads against PULP apb_gpio. Audit wait-state transitions against Arm IHI 0024. |
@@ -70,7 +87,7 @@ require a board.
 ## Release blockers
 
 - Run the entire matrix on a clean install and verify required CI jobs.
-- Repeat with another simulator and an APB target that inserts wait states.
+- Exercise an APB target that inserts wait states. The two-simulator gate covers the stream tap only.
 - For hardware releases, also run bash check.sh, publish routed utilization
   and timing, and compare captured transfers with a known stimulus on
   two vendor families. Simulation alone cannot establish board behavior.
