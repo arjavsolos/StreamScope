@@ -6,7 +6,7 @@ module bench;
     bit [3:0] s_axi_awid, s_axi_arid;
     bit [15:0] s_axi_awaddr, s_axi_araddr;
     bit [7:0] s_axi_awlen, s_axi_arlen;
-    wire [2:0] s_axi_awsize = 2, s_axi_arsize = 2;
+    bit [2:0] s_axi_awsize = 2, s_axi_arsize = 2;
     wire [1:0] s_axi_awburst = 1, s_axi_arburst = 1;
     wire s_axi_awlock = 0, s_axi_arlock = 0;
     wire [3:0] s_axi_awcache = 0, s_axi_arcache = 0;
@@ -109,16 +109,19 @@ module bench;
     end
 
     task automatic run_vectors;
-        int fd, groups;
+        int fd, groups, size;
         log_fd = $fopen("edges.txt", "w");
         if (!log_fd) $fatal(1, "Cannot open edge log");
         fd = $fopen("vectors.txt", "r");
         if (!fd || $fscanf(fd, "%d", groups) != 1 || groups < 1)
             $fatal(1, "Missing vector count");
         for (int n=0; n<groups; n++) begin
-            if ($fscanf(fd, "%d %d %d %d %d", base, count, wid, rid, bdelay) != 5 ||
+            if ($fscanf(fd, "%d %d %d %d %d %d", base, count, wid, rid, bdelay, size) != 6 ||
+                size < 0 || size > 2 ||
                 count < 1 || count > 64)
                 $fatal(1, "Invalid burst %0d", n);
+            s_axi_awsize = size[2:0];
+            s_axi_arsize = size[2:0];
             for (int j=0; j<count; j++)
                 if ($fscanf(fd, "%h %h %h %h %d %d", data[j], mask[j], expected[j],
                             flip[j], wgap[j], rgap[j]) != 6)

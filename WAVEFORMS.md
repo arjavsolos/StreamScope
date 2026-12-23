@@ -549,6 +549,18 @@ Each corrupt run flips 16 bytes on the observed read bus. Eight come
 from earlier writes because the latest strobe left those bytes unchanged.
 The checker verifies the source write response edge for each finding.
 
+Seed 1707 runs 1-, 2- and 4-byte INCR transfers at every starting
+lane on the 32-bit external RAM. Each run initializes 64 bytes, sweeps
+the offsets twice under response backpressure, then checks the full
+region after a zero-strobe burst. The simulator compares raw RAM words
+against the byte model before injecting any read faults.
+
+In `build/axi_ram/seed-1707-corrupt/`, expect exactly 24 readback
+findings. Twelve target newly written first-beat bytes and twelve target
+last-beat bytes preserved from earlier writes. Additional changes outside
+the active read lanes must produce no findings. Both runs check 560 bytes
+each. These bursts run sequentially with one outstanding request.
+
 ### Check RAM data integrity
 
 ```sh
