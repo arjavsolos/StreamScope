@@ -69,3 +69,4 @@ case = json.loads((Path(sys.argv[1])/"case"/"case.json").read_text())
 if case["expected"]["address"] != 8362 or case["edges"] >= case["original"]["edge"]:
     raise SystemExit("RAM replay lost address or failed to trim the prefix")
 PY
+python3 benchmarks/axi_ram/randomized.py "$dir"

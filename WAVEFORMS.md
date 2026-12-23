@@ -507,7 +507,7 @@ semantics remain outside coverage.
 Run `bash benchmarks/axi_ram/run.sh` with Verilator, curl, sha256sum
 and Python. The script checks the digest of the pinned
 [verilog-axi RAM](https://github.com/alexforencich/verilog-axi/blob/516bd5dadc3365b7f9e225d2af8fe0b8d804fe53/rtl/axi_ram.v).
-Each run writes and reads 1,022 words in 18 INCR bursts per direction
+Each fixed scenario writes and reads 1,022 words in 18 INCR bursts per direction
 with read/write overlap, response backpressure and reused 4-bit IDs.
 The bench checks actual RAM readback. Python separately checks reconstructed
 addresses, IDs, sizes, lengths, response errors and findings.
@@ -518,6 +518,18 @@ Expect one boundary finding on AW and another on AR even if readback
 succeeds. This exercises a driver violation, not a RAM defect. See
 build/axi_ram/{clean,cross}/result.json. The workload has at most one
 outstanding burst per direction. It does not validate interleaved reads.
+
+The same script runs seeds 1704 and 1705 with and without injected read
+faults. Each seed initializes 256 bytes, then issues 64 partial or full
+write bursts with immediate readback. IDs, burst lengths, byte enables,
+write gaps and response stalls vary. These aligned 32-bit INCR bursts
+run sequentially so each byte has an unambiguous source write.
+
+Inspect `build/axi_ram/seed-1704-corrupt/` for the generated stimulus
+(`vectors.txt`), simulator handshakes (`edges.txt`), waveform and JSON.
+Each corrupt run flips 16 bytes on the observed read bus. Eight come
+from earlier writes because the latest strobe left those bytes unchanged.
+The checker verifies the source write response edge for each finding.
 
 ### Check RAM data integrity
 
