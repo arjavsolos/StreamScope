@@ -228,7 +228,7 @@ function refresh(){
   const type=get("filter").value;
   const events=p.events.filter(e=>!type||e.kind===type);
   const total=type?p.counts[type]||0:Object.values(p.counts).reduce((a,b)=>a+b,0);
-  label("status",events.length+" of "+total+" saved"+(p.pending?" · pending beat":""));
+  label("status",p.verdict+" · "+events.length+" of "+total+" saved"+(p.pending?" · pending beat":""));
   for(const id of ["events","marker","plot","samples","hint","detail"])get(id).replaceChildren();
   events.forEach(e=>{
     const b=node("button","#"+e.edge+" · "+titles[e.kind]);

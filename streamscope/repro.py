@@ -12,6 +12,8 @@ from .waveform import waveform
 def parser(sub):
     check = sub.add_parser("replay", help="Verify a saved failure case")
     check.add_argument("case",type=Path)
+    check.add_argument("--allow-legacy", action="store_true",
+                       help="Allow older cases without protected original metadata")
     check.add_argument("--max-readback-bytes", type=int, default=axi4.DEFAULT_LIMIT)
     check.add_argument("--junit",type=Path,help="Write a new JUnit XML report")
     p = sub.add_parser("repro", help="Extract a failing interface into a sampled VCD")
@@ -130,20 +132,42 @@ def build(args, output):
             raise ValueError("Extracted trace did not reproduce the finding")
         path.unlink()
         first = max(1, fault["edge"]-count*4+1)
-    manifest = dict(version=1, trace_sha256=digest(path), protocol=args.protocol,interface=args.interface,original=fault,expected=event,first_edge=first,edges=count)
+    manifest = dict(version=2, trace_sha256=digest(path), protocol=args.protocol,interface=args.interface,original=fault,expected=event,first_edge=first,edges=count)
+    manifest["manifest_sha256"] = fingerprint(manifest)
     (output/"case.json").write_text(json.dumps(manifest,indent=2),encoding="utf-8")
     from .case_report import render
     (output/"index.html").write_text(render(manifest),encoding="utf-8")
     return manifest
 
 
-def load_case(path):
-    manifest = json.loads(path.read_text(encoding="utf-8"))
+def fingerprint(manifest):
+    fields = {k:v for k,v in manifest.items() if k != "manifest_sha256"}
+    payload = json.dumps(fields, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate manifest key {key}")
+        result[key] = value
+    return result
+
+
+def load_case(path, allow_legacy=False):
+    manifest = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_fields)
     if not isinstance(manifest,dict):
         raise ValueError("Invalid case manifest")
     version = manifest.get("version",0)
-    if type(version) is not int or version not in (0,1):
+    if type(version) is not int or version not in (0,1,2):
         raise ValueError("Unsupported case version")
+    if version < 2 and ("manifest_sha256" in manifest or (not version and "trace_sha256" in manifest)):
+        raise ValueError("Case version conflicts with integrity metadata")
+    if version < 2 and not allow_legacy:
+        raise ValueError("Legacy case. Regenerate or explicitly use --allow-legacy")
+    if version == 2 and not re.fullmatch("[0-9a-f]{64}", str(manifest.get("manifest_sha256"))):
+        raise ValueError("Missing manifest digest")
     if version and (not isinstance(manifest.get("trace_sha256"),str) or
                     not re.fullmatch("[0-9a-f]{64}", manifest["trace_sha256"])):
         raise ValueError("Missing trace digest")
@@ -174,16 +198,19 @@ def load_case(path):
 
 
 def check(args):
-    manifest = load_case(args.case/"case.json")
+    manifest = load_case(args.case/"case.json",args.allow_legacy)
     protocol = manifest.get("protocol","axi4")
     if protocol not in ("axis","axi4","axil"):
         raise ValueError("Unknown case protocol")
     path = args.case/"trace.vcd"
     result = replay(path,protocol,args.max_readback_bytes)
     modified = bool(manifest.get("version") and digest(path)!=manifest["trace_sha256"])
+    metadata_changed = manifest.get("version") == 2 and fingerprint(manifest) != manifest["manifest_sha256"]
+    if manifest.get("version",0) < 2:
+        print("Legacy replay. Original metadata is unverified.")
     actual = next(iter(result["events"]),None)
     # Python equality treats True and 1 as equal. Preserve JSON scalar types.
-    failed = modified or json.dumps(actual,sort_keys=True) != json.dumps(manifest["expected"],sort_keys=True)
+    failed = modified or metadata_changed or json.dumps(actual,sort_keys=True) != json.dumps(manifest["expected"],sort_keys=True)
     if "original" in manifest:
         normalized = normalize(manifest["expected"], manifest["first_edge"])
         original = normalize(manifest["original"], 1)
@@ -194,10 +221,13 @@ def check(args):
                             failures=str(int(failed)))
         case = xml.SubElement(suite,"testcase",classname=protocol,name=args.case.name)
         if failed:
-            failure = xml.SubElement(case,"failure",message="Trace changed" if modified else "Finding changed")
+            failure = xml.SubElement(case,"failure",message="Trace changed" if modified else "Metadata changed" if metadata_changed else "Finding changed")
             failure.text = json.dumps(dict(expected=manifest["expected"],actual=actual))
         with args.junit.open("xb") as file:
             xml.ElementTree(suite).write(file,encoding="utf-8",xml_declaration=True)
+    if metadata_changed:
+        print("Case metadata changed")
+        return 1
     if modified:
         print("Trace differs from the recorded case")
         return 1

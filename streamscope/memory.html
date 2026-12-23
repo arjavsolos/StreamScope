@@ -34,7 +34,7 @@ const hex=v=>v==null?'unknown':'0x'+BigInt(v).toString(16).toUpperCase();
 const {transactions:tx,events,stats:s}=data;
 const color={ar:'#256ac1',aw:'#00836c'};
 const title=t=>t.channel==='ar'?'Read':'Write';
-text('name',data.name);
+text('name',data.verdict+' · '+data.name);
 text('stats',s.reads+' reads · '+s.writes+' writes · peak '+s.peak_reads+' reads / '+s.peak_writes+' writes · '+s.errors+' response errors');
 text('coverage',s.checked_bytes==null?'RAM readback disabled':s.checked_bytes+' bytes checked · '+s.skipped_bytes+' skipped');
 text('scope',data.outstanding.length+' unfinished bursts plotted · '+tx.length+' saved bursts · '+events.length+' of '+Object.values(data.counts).reduce((x,y)=>x+y,0)+' findings shown · pending reads '+(data.pending.reads||0)+' / writes '+(data.pending.writes||0)+' · unpaired W '+data.pending.unpaired_w+' · held '+(data.held.join(', ')||'none'));

@@ -166,11 +166,11 @@ $var wire 2 j out_tkeep [1:0] $end
         quiet = redirect_stdout(io.StringIO())
         quiet.__enter__()
         self.addCleanup(quiet.__exit__,None,None,None)
-        self.run_trace(["1b","1b"])
+        self.run_trace(["1b 1e","1b"])
         baseline = self.path.with_suffix(".base")
         current = self.path.with_suffix(".json")
         baseline.write_text(json.dumps(analyze(self.path)))
-        self.run_trace(["0b","1b"])
+        self.run_trace(["0b 1e","1b"])
         current.write_text(json.dumps(analyze(self.path)))
         args = ["compare",str(baseline),str(current)]
         self.assertEqual(main(args),1)
@@ -234,7 +234,7 @@ $var wire 13 f aux_tdata $end
         self.assertIn("tstrb & ~tkeep", generate(self.path, "top.m_axis"))
 
     def test_regression_kinds(self):
-        self.run_trace(["0b", "1b"])
+        self.run_trace(["0b 1e", "1b"])
         baseline, current = self.path.with_suffix(".base"), self.path.with_suffix(".json")
         report = analyze(self.path)
         for path, kind in ((baseline, "control"), (current, "payload")):

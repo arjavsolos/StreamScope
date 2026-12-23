@@ -1,5 +1,7 @@
 """Single-clock stream diagnostics. Keep only bounded fault windows."""
 from math import isfinite
+from hashlib import sha256
+from .verdict import classify, verdict
 from collections import Counter, deque
 from .waveform import waveform
 from .diagnosis import explain
@@ -248,6 +250,8 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             trackers.append(TransformTracker(src,dst,depth,rule))
         wanted = {code for p in selected for code in p.pins.values()} | {rst}
         edges = 0
+        reset_schedule = sha256()
+        previous_reset = False
         observations = {}
         window = None
         if wave_start is not None:
@@ -262,6 +266,9 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         for edges,(time,state) in enumerate(v.edges(clk,wanted),1):
             bit = state.get(rst,"x")
             reset = False if rst is None else None if bit in "xz" else int(bit)==active
+            if reset is not previous_reset:
+                reset_schedule.update(f"{edges}:{reset};".encode("ascii"))
+                previous_reset = reset
             if window and wave_start <= edges < wave_start + capacity:
                 window["rows"].append([time, reset, *(state.get(code, "x") for _,_,code in pins)])
             for m in monitors:
@@ -280,7 +287,7 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         clock_name = clock or next(n for n,c in v.names.items() if c==clk)
         if writer:
             writer.db.executemany("INSERT INTO interfaces VALUES(?,?,?)",
-                                  [(m.port.name, m.port.width, int(bool(m.held))) for m in monitors])
+                                  [(m.port.name, m.port.width, int(bool(m.held or ("tlast" in m.port.pins and m.length)))) for m in monitors])
             writer.db.execute("INSERT INTO capture VALUES(?,?,?)",(v.scale,clock_name,edges))
         paths = [t.report() for t in trackers]
         for path in paths:
@@ -289,5 +296,21 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
                 problem["hint"] = explain(problem)
         if window and not window["rows"]:
             raise ValueError(f"Capture ends at edge {edges}")
-        return dict(scale=v.scale, edges=edges, clock=clock_name,
-                    reset=aliases, active_high=active, paths=paths, window=window, pressure=trace.report() if trace else None, clock_mhz=clock_mhz, streams=[m.report(clock_mhz) for m in monitors])
+        streams = []
+        for m in monitors:
+            stream = m.report(clock_mhz)
+            stream["signals"] = {key:v.widths[code] for key,code in m.port.pins.items()}
+            stream["reset_schedule"] = reset_schedule.hexdigest() if rst else None
+            stream["open_packet"] = bool("tlast" in m.port.pins and m.length)
+            incomplete = stream["pending"] or stream["open_packet"] or not m.stats["cycles"]
+            stream["verdict"] = classify(stream["counts"], incomplete)
+            streams.append(stream)
+        failed = any(s["verdict"] == "FAIL" for s in streams)
+        incomplete = any(s["verdict"] == "INCONCLUSIVE" for s in streams)
+        for link in paths:
+            issue = link["first_problem"]
+            if issue and "Unknown" not in issue["reason"]:
+                failed = True
+            incomplete |= bool(issue or link["pending"] or link.get("incomplete_input"))
+        return dict(scale=v.scale, edges=edges, clock=clock_name, verdict=verdict(failed, incomplete),
+                    reset=aliases, active_high=active, paths=paths, window=window, pressure=trace.report() if trace else None, clock_mhz=clock_mhz, streams=streams)

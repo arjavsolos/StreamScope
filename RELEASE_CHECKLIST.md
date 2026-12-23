@@ -5,6 +5,18 @@ Python and simulator versions, platform, commands, and skipped checks.
 Keep generated traces in build/. The external runs need Verilator and
 network access on the first run, or cached sources matching the scripts.
 
+Run `bash release_check.sh` in a disposable checkout on Linux. The script
+builds the package, exercises its installed CLI, compares FST and VCD
+fault windows, tests generated assertions, runs five external simulations,
+compares RTL and Python fault masks and runs the hardware suite. It stops
+on the first unexpected exit. It regenerates local simulation results.
+Install a C/C++ toolchain, make, zlib and LZ4 development headers. See
+`.github/workflows/streamscope-release.yml` for pinned simulator, synthesis
+and waveform reader versions. The workflow runs on pull requests and pushes
+to main. Confirm required status checks separately in branch settings.
+
+For targeted reruns and performance measurements use the commands below.
+
 ```bash
 set -e
 python3 -m unittest discover -s tests -p 'test_wave*.py'
@@ -44,6 +56,16 @@ address range even with a small outstanding queue. The scale runs above
 do not measure this path. Before enabling it by default, benchmark
 sparse writes over increasing address ranges and measure process memory
 at the configured distinct-byte limit. Never silently discard evidence.
+
+## Linux reader checks
+
+The reader requires a register image of at least 4096 bytes or a UIO
+device with aligned map 0 of at least that size. Verify size and offset
+attributes are accessible under /sys/dev/char on the target. Use arm before
+manual. A frozen or already triggered capture must be read or rearmed.
+The reader expects exclusive control. File-backed tests exercise stale and
+short images. Real device removal, bus errors and register timing still
+require a board.
 
 ## Release blockers
 

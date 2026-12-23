@@ -20,8 +20,13 @@ def read_report(path):
                 any(type(v)!=int or v<0 for v in nums+counts) or
                 not stats["cycles"] or max(nums)>stats["cycles"]):
             raise ValueError("Missing active cycles or invalid metrics")
-        result[name] = (width,100*(stats["beats"]/stats["cycles"]),stats["longest"],
-                        sum(counts), stats["unknown"], entry["counts"], entry.get("pending", False))
+        if not isinstance(entry.get("signals"), dict) or "reset_schedule" not in entry:
+            raise ValueError("Rebuild reports to include signal and reset evidence")
+        if any(type(entry.get(key)) is not bool for key in ("pending","open_packet")):
+            raise ValueError("Incomplete report metadata")
+        schema = (width, entry["signals"], entry["reset_schedule"])
+        result[name] = (schema,100*(stats["beats"]/stats["cycles"]),stats["longest"],
+                        sum(counts), stats["unknown"], entry["counts"], entry["pending"] or entry["open_packet"])
     return result
 
 
@@ -32,7 +37,7 @@ def compare(before, after, drop=0, growth=0):
     failures = []
     for name in sorted(base.keys() | now.keys()):
         if name not in base or name not in now or base[name][0]!=now[name][0]:
-            failures.append(f"{name} interface added, missing or resized")
+            failures.append(f"{name} interface, signal widths or reset schedule changed")
             continue
         _, rate, stall, events, unknown, kinds, pending = now[name]
         _, old_rate, old_stall, old_events, old_unknown, old_kinds, old_pending = base[name]
@@ -43,7 +48,7 @@ def compare(before, after, drop=0, growth=0):
         if stall > old_stall+growth:
             failures.append(f"{name} longest stall increased")
         if pending or old_pending:
-            failures.append(f"{name} pending offer")
+            failures.append(f"{name} pending offer or packet")
         for kind, count in kinds.items():
             if count > old_kinds.get(kind, 0):
                 failures.append(f"{name} more {kind} findings")

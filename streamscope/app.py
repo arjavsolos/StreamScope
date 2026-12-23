@@ -14,6 +14,7 @@ from . import transactions
 from .analyze import analyze
 from .examples import demo, write_vcd
 from .report import render
+from .verdict import classify
 
 LIMIT = 100 * 1024**2
 
@@ -26,7 +27,10 @@ def inspect_wave(root, wave, options):
                          clock=options.get("clock") or None, reset_n=options.get("reset_n") or None,
                          readback=bool(options.get("readback")), limit=2000)
         stats = result["stats"]
-        return dict(reports={"Memory": render(result, "memory.html")}, ports=[result["name"]],
+        result["verdict"] = classify(result["counts"], not stats["active"] or
+                                     any(result["pending"].values()) or bool(result["held"]),
+                                     bool(stats["errors"]))
+        return dict(verdict=result["verdict"], reports={"Memory": render(result, "memory.html")}, ports=[result["name"]],
                     total=stats["reads"]+stats["writes"], findings=sum(result["counts"].values()))
     db = root/"run.db"
     stages = options.get("stages", [])
@@ -56,7 +60,7 @@ def inspect_wave(root, wave, options):
         with redirect_stdout(io.StringIO()):
             main(["pipeline", str(db), "--html", str(target), "--", *stages])
         reports["Pipeline"] = target.read_text(encoding="utf-8")
-    return dict(reports=reports, ports=[p["name"] for p in ports], total=total,
+    return dict(verdict=result["verdict"], reports=reports, ports=[p["name"] for p in ports], total=total,
                 edges=result["edges"], findings=sum(sum(p["counts"].values()) for p in ports))
 
 

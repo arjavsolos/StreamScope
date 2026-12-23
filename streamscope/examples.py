@@ -36,9 +36,10 @@ def inject(trials, clean=False, seed=413):
         word = rng.getrandbits(32)
         lane = 1 << (i % 4)
         bit = 1 << (8*(i%4)+rng.randrange(8))
-        yield (1,1,0,0,lane,word)
+        last = int(i == trials-1)
+        yield (1,1,0,last,lane,word)
         # Altering disabled lanes is legal even when stalled.
         word ^= 0xffffffff ^ (0xff << (8*(i%4)))
         kind = -1 if clean else (i//4)%4
-        yield (1,int(kind!=0),1,int(kind==1),lane if kind!=2 else 15,
+        yield (1,int(kind!=0),1,last ^ int(kind==1),lane if kind!=2 else 15,
                word ^ bit if kind==3 else word)

@@ -76,6 +76,7 @@ async function analyze(file){
  current=data;source=file;
  $('home').hidden=true;$('workspace').hidden=false;$('reset').hidden=false;
  $('status').textContent=data.reports.Memory?file.name+' · '+data.total+' completed bursts · '+data.findings+' findings recorded':[file?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers'+(data.total>50000?' (table shows first 50,000)':'')].join(' · ');
+ $('status').textContent=data.verdict+' · '+$('status').textContent;
  $('stage').replaceChildren(...data.ports.map(n=>new Option(n,n)));
  $('bar').style.display=data.ports.length>1?'flex':'none';
  $('tabs').replaceChildren($('range'),$('download'));$('range').hidden=!file||!!data.reports.Memory;

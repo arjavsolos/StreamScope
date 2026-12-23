@@ -4,6 +4,7 @@ import sqlite3
 from contextlib import closing
 from itertools import islice, zip_longest
 from .diagnosis import explain
+from .verdict import classify
 
 FIELDS = ("data", "keep", "strb", "last", "tid", "dest", "user")
 
@@ -75,6 +76,18 @@ def compare(db, source, sink, budget):
     return result
 
 
+def outcome(links, findings):
+    incomplete = failed = False
+    for link in links:
+        if link["issue"]:
+            reason = link["issue"]["reason"]
+            if reason.startswith(("Interrupted by", "unmatched input")):
+                incomplete = True
+            else:
+                failed = True
+    return classify({k:n for group in findings.values() for k,n in group.items()}, incomplete, failed)
+
+
 def render(db, links, findings, args):
     from pathlib import Path
 
@@ -99,7 +112,7 @@ def render(db, links, findings, args):
             return [safe(item) for item in value]
         return str(value) if isinstance(value, int) and abs(value) >= 2**53 else value
 
-    report = dict(links=panels, findings=findings, strict=args.strict, budget=args.max_latency)
+    report = dict(verdict=outcome(links, findings), links=panels, findings=findings, strict=args.strict, budget=args.max_latency)
     data = json.dumps(safe(report)).replace("<", r"\u003c")
     template = Path(__file__).with_name("pipeline.html").read_text(encoding="utf-8")
     with args.html.open("x", encoding="utf-8") as output:
@@ -146,8 +159,9 @@ def run(args):
     first = next((link for link in links if link["issue"]), None)
     passed = first is None and not findings
     if args.json:
-        print(json.dumps(dict(links=links, passed=passed, findings=findings)))
+        print(json.dumps(dict(links=links, passed=passed, findings=findings, verdict=outcome(links, findings))))
     else:
+        print(outcome(links, findings))
         for link in links:
             print(link["source"], "->", link["sink"], link["matched"], "matched, peak latency",
                   link["max_latency"], "cycles")

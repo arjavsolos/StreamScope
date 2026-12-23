@@ -33,7 +33,7 @@ function add(parent,tag,text,cls){
  parent.append(el);return el;
 }
 const first=links.findIndex(l=>l.issue);
-get('#status').textContent=first>=0||Object.keys(findings).length?'Failed':'Passed';
+get('#status').textContent=report.verdict;
 get('#scope').textContent=(strict?'Interface checks included':'Accepted transfers only')+
  (budget===null?'':' · Limit '+budget+' cycles per link')+' · Select a link to inspect transfers.';
 for(const [name,counts] of Object.entries(findings)){

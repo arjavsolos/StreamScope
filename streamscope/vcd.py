@@ -1,5 +1,6 @@
 """Stream digital VCD changes in timestamp groups, preserving four-state bits."""
 import re
+from functools import lru_cache
 from dataclasses import dataclass
 
 _VALID_BITS = re.compile("[01xz]+").fullmatch
@@ -18,6 +19,7 @@ class VCD:
         self.scale = "ticks"
         self.names = {}
         self.widths = {}
+        self.nondigital = {}
         scopes = []
         for cmd in self.tokens:
             if not cmd.startswith("$"):
@@ -37,7 +39,12 @@ class VCD:
                 kind, width, code, ref = args[:4]
                 width = int(width)
                 if kind in ("real", "realtime", "string"):
+                    encoding = "s" if kind == "string" else "r"
+                    if code in self.widths or self.nondigital.setdefault(code, encoding) != encoding:
+                        raise ValueError("Conflicting VCD identifier types")
                     continue
+                if code in self.nondigital:
+                    raise ValueError("Conflicting VCD identifier types")
                 if not 1 <= width <= 65536 or self.widths.setdefault(code, width) != width:
                     raise ValueError("Unsupported signal width")
                 name = ".".join(scopes + [re.sub(r"\[\d+:\d+\]$", "", ref)])
@@ -111,16 +118,27 @@ class VCD:
         return next(iter(matches))
 
     def changes(self, wanted):
+        # A bounded, capture-local cache avoids rescanning repeated wide
+        # background values. Always check each declaration and width first.
+        @lru_cache(maxsize=8)
+        def valid_background(vector):
+            return _VALID_BITS(vector[1:].lower()) is not None
+
         now, delta = 0, {}
+        dumping = False
         for token in self.tokens:
             first = token[0]
             if first in "01" and len(token) == 2:
                 code = token[1]
+                if code not in self.widths:
+                    raise ValueError(f"Undeclared identifier {code} at tick {now}")
                 if code in wanted:
                     width = self.widths[code]
                     delta[code] = first if width == 1 else first.zfill(width)
                 continue
             if first == "#":
+                if dumping or not token[1:].isascii() or not token[1:].isdigit():
+                    raise ValueError(f"Invalid timestamp or unfinished dump at tick {now}")
                 stamp = int(token[1:])
                 if stamp < now:
                     raise ValueError("VCD timestamps went backwards")
@@ -134,26 +152,45 @@ class VCD:
                         break
                 else:
                     raise ValueError("Truncated comment")
-            elif token in ("$end", "$dumpvars", "$dumpall", "$dumpon", "$dumpoff"):
-                continue
+            elif token == "$end":
+                if not dumping:
+                    raise ValueError("Unexpected end of VCD dump")
+                dumping = False
+            elif token in ("$dumpvars", "$dumpall", "$dumpon", "$dumpoff"):
+                if dumping:
+                    raise ValueError("Nested VCD dump")
+                dumping = True
             else:
                 kind = token[0].lower()
                 if kind in "brs":
                     code = next(self.tokens, None)
                     if not code:
                         raise ValueError("Missing VCD identifier")
-                    if kind != "b" or code not in wanted:
+                    if kind != "b":
+                        if self.nondigital.get(code) != kind:
+                            raise ValueError(f"Invalid {kind} identifier at tick {now}")
+                        continue
+                    if code not in wanted:
+                        width = self.widths.get(code)
+                        if width is None:
+                            raise ValueError(f"Undeclared identifier {code[:40]} at tick {now}")
+                        if len(token)-1 > width or not valid_background(token):
+                            raise ValueError(f"Bad value for {code}")
                         continue
                     bits = token[1:].lower()
                 elif kind in "01xz":
                     code, bits = token[1:], kind
                 else:
                     raise ValueError(f"Bad VCD token {token[:40]}")
+                width = self.widths.get(code)
+                if width is None:
+                    raise ValueError(f"Undeclared identifier {code[:40]} at tick {now}")
+                if len(bits)>width or not _VALID_BITS(bits):
+                    raise ValueError(f"Bad value for {code}")
                 if code in wanted:
-                    width = self.widths[code]
-                    if len(bits)>width or not _VALID_BITS(bits):
-                        raise ValueError(f"Bad value for {code}")
                     delta[code] = bits.rjust(width, bits[0] if bits[0] in "xz" else "0")
+        if dumping:
+            raise ValueError("Unfinished VCD dump")
         if delta:
             yield now, delta
 

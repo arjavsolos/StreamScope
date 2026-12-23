@@ -61,6 +61,29 @@ Use `--map pins.json` in place of discovery. Use lowercase role keys and exact V
 }
 ```
 
+### Interpreting results
+
+Use `--strict` in CI. A diagnostic run can write a report and exit 0 even
+when it finds faults. Strict analysis exits 1 on FAIL or INCONCLUSIVE.
+Invalid input returns exit 2 (ERROR). The JSON verdict describes the
+checks requested for this capture. PASS means those checks completed
+without a detected problem. FAIL means an observed violation or unmet
+requirement. INCONCLUSIVE means missing evidence, such as unknown samples,
+an unfinished offer or a packet that never reached TLAST. Confirmed faults
+take precedence. A capture that ends between complete transfers can still
+be shorter than intended. Require transfer coverage when traffic is expected.
+
+For AXI memory buses, use `--fail-on-error` to gate observed SLVERR and
+DECERR handshakes. Unknown read data does not erase a known AXI-Lite
+response. Unknown data still produces a finding. For traffic with TLAST,
+`--require-drained` also checks for an unfinished packet. An asserted
+reset deliberately abandons outstanding packet state.
+
+The VCD reader checks declarations, timestamps, dump blocks and vector
+encodings even for unselected digital signals. Undeclared identifiers
+and interrupted dump blocks are input errors. A token resembling a timestamp
+can legally identify a signal if declared as its identifier.
+
 ### Compare two sites in a pipeline
 
 ```sh
@@ -184,7 +207,7 @@ Use the existing byte or transform checks for width or payload changes.
 Add `--strict` to `pipeline` to fail on any recorded finding for a named
 stage, including configured stall and packet checks. JSON separates these
 counts in `findings` from link mismatches. Reanalyze older captures into a
-fresh database for strict mode. Ordinary comparison still accepts older files.
+fresh database. Rebuild older captures to include interface widths and reset boundaries.
 
 ### Try a generic ready/valid pipeline
 
@@ -295,7 +318,11 @@ and wait cycles. It does not measure end-to-end pipeline latency.
 
 Exit 1 flags changed transfers, added/missing/resized interfaces, increased
 finding counts by kind, lower payload bytes per cycle or longer peak stalls.
-Unknown samples and empty streams also fail as inconclusive. Timing changes
+Unknown samples, open packets and empty streams fail as inconclusive.
+A changed reset schedule is inconclusive even when the accepted values match.
+The comparator checks every mapped role and its bit width, including TLAST.
+Rebuild old JSON baselines before using compare. The reset schedule records
+transitions by sampled edge and distinguishes a missing reset signal. Timing changes
 alone fail only with --strict-timing. Exit 2 indicates invalid input.
 Use compare on JSON reports for configurable utilization and stall budgets.
 
@@ -395,7 +422,7 @@ backpressure. Disabled WSTRB lanes read as zero. Reset clears pending state.
 Unknown active samples interrupt tracking and can cause later unmatched
 responses. A partial capture can also produce unmatched responses.
 
-- `--strict` fails on findings or zero active samples.
+- `--strict` fails on findings, unfinished traffic or zero active samples.
 - `--fail-on-error` also lets CI reject completed SLVERR and DECERR responses.
 - `--require-drained` fails on held offers or queued requests at the end.
 - `--limit` caps saved transactions and events separately. `--depth`
@@ -574,10 +601,15 @@ Replay exits 0 when the first finding matches, 1 for a changed or absent
 finding, and 2 for input errors. A passing JUnit test means the expected
 failure still reproduces. Choose a fresh XML filename for each run.
 
-Version 1 cases record a SHA-256 digest of trace.vcd. A readable trace
-whose digest differs fails replay even when its first finding matches.
-The digest detects accidental trace edits. Replay checks original and synthetic edge relationships and compares the normalized events. Anyone able to replace both files
-can change the recorded expectation. Legacy cases lack that protection.
+Version 2 cases record SHA-256 digests for the sampled trace and canonical
+manifest fields, including the original interface and timestamp. Replay
+compares normalized events and checks edge coordinates. These checks
+detect accidental edits. They cannot authenticate a replacement case or
+independently establish the original timestamp without the source capture.
+Regenerate legacy cases when possible. To inspect a trusted older case,
+run `streamscope replay CASE --allow-legacy`. Version 1 still checks the
+trace digest. Unversioned cases have no digest protection. Mixed versions
+and duplicate manifest keys are rejected even with explicit opt-in.
 Regenerate old AXI4 or AXI4-Lite changed events without signal evidence
 from their original waveforms. New events include old and new values
 for each changed field. Extraction stages all three files next to the

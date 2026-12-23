@@ -198,3 +198,7 @@ class MemoryBus(unittest.TestCase):
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             main(["axi4", str(wave), "--json", str(alias)])
         self.assertEqual(wave.read_bytes(), original)
+
+    def test_empty_bus(self):
+        with self.assertRaisesRegex(ValueError,"rising edges"):
+            inspect(self.trace())

@@ -61,6 +61,7 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
             for queue in queues.values():
                 queue.clear()
 
+        edge = 0
         for edge, (tick, state) in enumerate(wave.edges(clk,set(pins.values()) | {rst}),1):
             if rst is not None and state.get(rst) != "1":
                 if state.get(rst) != "0":
@@ -80,7 +81,13 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
             for ch, keys in CHANNELS.items():
                 valid, ready = fields[ch+"valid"], fields[ch+"ready"]
                 payload = {k:fields[k] for k in keys if k in fields}
-                if valid is None or (valid and (ready is None or None in payload.values())):
+                # Count observed error handshakes even if another channel loses alignment.
+                if ch in ("r", "b") and valid and ready and fields[ch+"resp"] in (2, 3):
+                    stats["errors"] += 1
+                # A known response handshake still completes when RDATA is X/Z.
+                if ch == "r" and valid and payload["rdata"] is None and ready is not None and payload["rresp"] is not None:
+                    issue(ch, "unknown", signal="rdata")
+                elif valid is None or (valid and (ready is None or None in payload.values())):
                     issue(ch,"unknown")
                     uncertain = True
                     continue
@@ -124,8 +131,6 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                 response = fields[ch+"resp"]
                 if response == 1:
                     issue(ch,"exclusive_response")
-                elif response >= 2:
-                    stats["errors"] += 1
                 if len(transactions) < limit:
                     transactions.append(tx)
             for ch, queue in queues.items():
@@ -135,6 +140,8 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     queue.append({ch+"_edge":edge, **accepted[ch]})
             stats["peak_reads"] = max(stats["peak_reads"], len(queues["ar"]))
             stats["peak_writes"] = max(stats["peak_writes"], min(len(queues["aw"]),len(queues["w"])))
+        if not edge:
+            raise ValueError("No known rising edges")
         return dict(name=interface, stats=stats, counts=dict(counts), events=events,
                     transactions=transactions, pending={k:len(q) for k,q in queues.items()},
                     held=sorted(held))

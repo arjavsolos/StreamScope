@@ -123,3 +123,27 @@ class Lite(unittest.TestCase):
             self.assertEqual(main(["replay",str(case)]),1)
         data = json.loads((case/"case.json").read_text())
         self.assertEqual(data["expected"]["changes"],{"rdata":[0,1]})
+
+    def test_response_with_unknown_payload(self):
+        for code in range(4):
+            for bit in "xz":
+                wave = self.trace(dict(arvalid=1),dict(rvalid=1,rresp=code))
+                wave.write_text(wave.read_text().replace("b0 rdata",f"b{bit} rdata"))
+                report = inspect(wave)
+                self.assertEqual(report["stats"]["reads"],1)
+                self.assertEqual(report["stats"]["errors"],int(code >= 2))
+                self.assertIsNone(report["transactions"][0]["rdata"])
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(main(["axil",str(wave),"--fail-on-error"]),int(code>=2))
+
+    def test_error_accounting_independent_of_other_channels(self):
+        wave = self.trace(dict(arvalid=1),dict(rvalid=1,rresp=3,awvalid=1))
+        wave.write_text(wave.read_text().replace("b0 awaddr", "bx awaddr"))
+        report = inspect(wave)
+        self.assertEqual(report["stats"]["errors"],1)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["axil", str(wave), "--fail-on-error"]),1)
+
+    def test_no_edges(self):
+        with self.assertRaisesRegex(ValueError, "rising edges"):
+            inspect(self.trace())

@@ -6,6 +6,7 @@ from . import transactions
 from pathlib import Path
 from .analyze import analyze
 from .waveform import waveform
+from .verdict import classify
 
 
 def distinct(paths):
@@ -115,7 +116,7 @@ def main(argv=None):
     run.add_argument("--no-html", action="store_true")
     run.add_argument("--json", type=Path)
     run.add_argument("--require", action="append", default=[], help="Require a coverage bin on every selected interface")
-    run.add_argument("--strict", action="store_true", help="Exit 1 for findings or no usable cycles")
+    run.add_argument("--strict", action="store_true", help="Exit 1 for a failed or inconclusive capture")
     args = cli.parse_args(argv)
     try:
         if args.action == "quickstart":
@@ -142,6 +143,7 @@ def main(argv=None):
             issues = compare(args.baseline,args.current,args.allow_drop,args.allow_stall_growth)
             for issue in issues:
                 print("FAIL",issue)
+            print("FAIL" if issues else "PASS")
             return int(bool(issues))
         if args.action == "assertions":
             from .assertions import generate
@@ -157,6 +159,12 @@ def main(argv=None):
                 extra.update(readback=args.readback, max_bytes=args.max_readback_bytes)
             result = inspect(args.file, interface=args.interface, clock=args.clock,
                              reset_n=args.reset_n, limit=args.limit, **extra)
+            pending = (result["pending"] if args.action == "apb" else
+                       any(result["pending"].values()) or bool(result["held"]))
+            errors = result["stats"].get("errors", result["stats"].get("slave_errors", 0))
+            result["verdict"] = classify(result["counts"], pending or not result["stats"]["active"],
+                                         bool(errors and getattr(args, "fail_on_error", False)))
+            print(result["verdict"])
             if args.json:
                 distinct([args.file, args.json])
                 publish(args.json, json.dumps(result, indent=2))
@@ -175,7 +183,7 @@ def main(argv=None):
                     return 1
                 if args.fail_on_error and result["stats"]["errors"]:
                     return 1
-            return int(args.strict and bool(result["counts"] or not result["stats"]["active"]))
+            return int(args.strict and result["verdict"] != "PASS")
         if args.action == "demo":
             from .examples import demo, inject, write_vcd
             if args.trials < 0 or args.file.suffix != ".vcd":
@@ -222,9 +230,16 @@ def main(argv=None):
                          reset_high=args.reset_high, no_reset=args.no_reset,
                          interfaces=args.interface, limit=args.limit, track=args.track, transforms=args.transform, depth=args.depth,
                          stall_limit=args.stall_limit, packet_size=args.packet_size)
+            for port in report["streams"]:
+                for key in args.require:
+                    if key not in port["coverage"]:
+                        raise ValueError(f"Unsupported coverage bin {key} on {port['name']}")
+                    if not port["coverage"][key]:
+                        port["verdict"] = report["verdict"] = "FAIL"
             if writer:
                 writer.db.executemany("INSERT INTO findings VALUES(?,?)",
                                       [(p["name"], json.dumps(p["counts"])) for p in report["streams"]])
+        print(report["verdict"])
         if not args.no_html:
             from .report import render
             publish(args.html, render(report))
@@ -232,7 +247,7 @@ def main(argv=None):
         if args.json:
             publish(args.json, json.dumps(report, indent=2))
         print(report["edges"], "edges of", report["clock"], "· time unit", report["scale"])
-        failed = missing = False
+        missing = False
         for port in report["streams"]:
             s = port["stats"]
             print(port["name"], s["beats"], "beats,", s["stalled"], "stalls,", port["counts"])
@@ -246,18 +261,15 @@ def main(argv=None):
                 start = perf["longest_stall_start"]
                 print(f"  Longest stall: {s['longest']} cycles at edges {start}–{start+s['longest']-1}")
             for key in args.require:
-                if key not in port["coverage"]:
-                    raise ValueError(f"Unsupported coverage bin {key} on {port['name']}")
                 if not port["coverage"][key]:
                     print("Missing coverage",port["name"],key)
                     missing = True
             for e in port["events"][:5]:
                 print(f"  @{e['time']} {e['kind']} — {e['detail']}")
                 print("   ", e["hint"])
-            if args.require_drained and port["pending"]:
-                print("Incomplete offer", port["name"])
+            if args.require_drained and (port["pending"] or port["open_packet"]):
+                print("Incomplete offer or packet", port["name"])
                 missing = True
-            failed |= bool(port["counts"] or not s["cycles"])
         if report["pressure"]:
             flow = report["pressure"]
             print("Overlapping stalls", flow["matches"], "of", flow["source_starts"],
@@ -271,16 +283,15 @@ def main(argv=None):
             if link["first_problem"]:
                 problem = link["first_problem"]
                 print("Edge", problem["edge"], problem["reason"], problem["hint"])
-                failed = True
             if "transform" in link:
                 print(link["transform"],link["matched_packets"],"complete packets")
                 if link["incomplete_input"]:
                     print("Incomplete input packet")
             if args.require_drained and (link["pending"] or link.get("incomplete_input")):
                 return 1
-        return int(missing or (args.strict and failed))
+        return int(missing or (args.strict and report["verdict"] != "PASS"))
     except (ValueError, OSError, EOFError, sqlite3.Error, OverflowError) as exc:
-        cli.error(str(exc))
+        cli.error("ERROR " + str(exc))
 
 
 if __name__ == "__main__":

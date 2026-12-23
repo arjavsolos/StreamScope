@@ -109,6 +109,8 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     return value(state.get(pins[ch+key],"x"))
                 valid, ready = sample("valid"), sample("ready")
                 fields = {k:sample(k) for k in keys} if valid else {}
+                if ch in ("r", "b") and valid and ready and fields["resp"] in (2, 3):
+                    stats["errors"] += 1
                 if valid is None or (valid and (ready is None or None in fields.values())):
                     issue(ch,"unknown")
                     unknown = True
@@ -176,7 +178,6 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     continue
                 tx = queue[0]
                 if f["resp"] >= 2:
-                    stats["errors"] += 1
                     tx["errors"] += 1
                 if ch=="b" and readback:
                     for addr, byte in tx.pop("_bytes", {}).items():
@@ -271,6 +272,8 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     responses["b"].setdefault(tx["id"],deque()).append(aw.popleft())
             if len(data)>depth:
                 raise ValueError(f"Unpaired write data depth exceeded at edge {edge}")
+        if not edge:
+            raise ValueError("No known rising edges")
         queues = chain([aw], responses["b"].values(), responses["r"].values())
         outstanding = [dict(channel=t["channel"], address_edge=t["address_edge"])
                        for t in islice(chain.from_iterable(queues), limit)]
