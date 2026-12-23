@@ -1,3 +1,4 @@
+from itertools import product
 import random
 import tempfile
 import unittest
@@ -10,11 +11,11 @@ from streamscope.__main__ import main
 
 
 class MemoryBus(unittest.TestCase):
-    def trace(self,*rows):
+    def trace(self, *rows, bits=32):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name)/"bus.vcd"
-        widths = dict(wdata=32,rdata=32,wstrb=4,wlast=1,rlast=1,bresp=2,rresp=2)
+        widths = dict(wdata=bits,rdata=bits,wstrb=bits//8,wlast=1,rlast=1,bresp=2,rresp=2)
         for ch in ("aw","ar","w","r","b"):
             widths[ch+"valid"] = widths[ch+"ready"] = 1
             if ch!="w":
@@ -31,7 +32,9 @@ class MemoryBus(unittest.TestCase):
                 print(f"#{10*i} 0! {row.get('rst_n',1)}@",file=f)
                 for k in widths:
                     default = 2 if k.endswith("size") else int(k.endswith(("ready","burst")))
-                    print(f"b{row.get(k,default):b} {k}",file=f)
+                    sample = row.get(k, default)
+                    raw = sample if isinstance(sample, str) else format(sample, "b")
+                    print(f"b{raw} {k}", file=f)
                 print(f"#{10*i+5} 1!",file=f)
         return path
 
@@ -296,6 +299,102 @@ class MemoryBus(unittest.TestCase):
                     self.assertEqual(result["counts"], {"changed":1} if changed else {})
                     if changed:
                         self.assertEqual(result["events"][0]["changes"], {ch+"data":[256,512]})
+
+    def test_narrow_stalled_incr_bursts(self):
+        # Explicit byte addresses on a 64-bit bus. Only the first transfer
+        # starts unaligned. Later beats can roll into the next bus word.
+        cases = (
+            (0, ((7,), (8,), (9,), (10,))),
+            (1, ((5,), (6, 7), (8, 9), (10, 11))),
+            (2, ((2, 3), (4, 5, 6, 7), (8, 9, 10, 11))),
+            (2, ((7,), (8, 9, 10, 11), (12, 13, 14, 15))),
+        )
+
+        def payload(values, inactive):
+            return "".join(f"{values[lane]:08b}" if lane in values else inactive*8
+                           for lane in reversed(range(8)))
+
+        for (size, spans), partial, corrupt in product(cases, (False, True), (False, True)):
+            with self.subTest(size=size, spans=spans, partial=partial, corrupt=corrupt):
+                rows, memory, events = [], {}, []
+                for ch in ("w", "r"):
+                    rows.append({"a"+ch+"valid": 1, "a"+ch+"size": size,
+                                 "a"+ch+"addr": spans[0][0], "a"+ch+"len": len(spans)-1})
+                    for j, span in enumerate(spans):
+                        row = {ch+"valid": 1, ch+"last": int(j == len(spans)-1)}
+                        if ch == "w":
+                            enabled = span[::2] if partial else span
+                            row["wstrb"] = sum(1 << (a % 8) for a in enabled)
+                            memory.update({a: 0xa0+a for a in enabled})
+                            values = {a % 8: memory[a] for a in enabled}
+                        else:
+                            values = {a % 8: memory.get(a, 0x55) for a in span}
+                            if corrupt:
+                                addr = span[0]
+                                values[addr % 8] ^= 1
+                                events.append((len(rows)+3, addr, j+1, memory[addr],
+                                               memory[addr] ^ 1, response_edge))
+                        for ready, inactive in ((0, "x"), (0, "z"), (1, "1")):
+                            rows.append({**row, ch+"ready": ready,
+                                         ch+"data": payload(values, inactive)})
+                    if ch == "w":
+                        rows.append(dict(bvalid=1))
+                        response_edge = len(rows)
+                result = inspect(self.trace(*rows, bits=64), readback=True)
+                self.assertEqual(result["stats"]["checked_bytes"], len(memory))
+                self.assertEqual(result["stats"]["skipped_bytes"],
+                                 sum(map(len, spans))-len(memory))
+                self.assertEqual(result["counts"], {"readback": len(events)} if events else {})
+                self.assertEqual([(e["edge"], e["address"], e["beat"], e["expected"],
+                                   e["actual"], e["write_response_edge"])
+                                  for e in result["events"]], events)
+                self.assertEqual([t["received"] for t in result["transactions"]],
+                                 [len(spans), len(spans)])
+                self.assertFalse(result["held"])
+                self.assertFalse(any(result["pending"].values()))
+
+    def test_narrow_lane_changes_after_bus_word_rollover(self):
+        for ch in ("w", "r"):
+            with self.subTest(channel=ch):
+                address = {"a"+ch+"valid": 1, "a"+ch+"size": 1,
+                           "a"+ch+"addr": 7, "a"+ch+"len": 1}
+                first = {ch+"valid": 1, "wstrb": 128}
+                hold = {ch+"valid": 1, ch+"last": 1, ch+"ready": 0,
+                        "wstrb": 3, ch+"data": 0x1234}
+                accept = {**hold, ch+"ready": 1, ch+"data": 0xff00000000001334}
+                wave = self.trace(address, first, hold, accept, dict(bvalid=int(ch == "w")),
+                                  bits=64)
+                result = inspect(wave)
+                self.assertEqual(result["counts"], {"changed": 1})
+                self.assertEqual(result["events"], [dict(edge=4, time=35, channel=ch,
+                                 kind="changed", changes={ch+"data": [0x1234, 0x1334]})])
+
+    def test_stalled_unaligned_active_unknown(self):
+        for ch in ("w", "r"):
+            for unknown in ("x", "z"):
+                with self.subTest(channel=ch, unknown=unknown):
+                    address = {"a"+ch+"valid": 1, "a"+ch+"size": 2, "a"+ch+"addr": 7}
+                    hold = {ch+"valid": 1, ch+"ready": 0, ch+"last": 1, "wstrb": 128,
+                            ch+"data": unknown*8 + "0"*56}
+                    result = inspect(self.trace(address, hold, bits=64))
+                    self.assertEqual(result["counts"], {"unknown": 1})
+                    self.assertEqual(result["events"], [dict(edge=2, time=15, channel=ch,
+                                     kind="unknown", signal=ch+"data", lane=7)])
+
+    def test_unaligned_page_end_and_illegal_strobe(self):
+        for beats in (1, 2):
+            rows = [dict(awvalid=1, awsize=1, awaddr=4095, awlen=beats-1),
+                    dict(wvalid=1, wstrb=0xc0, wlast=int(beats == 1))]
+            if beats == 2:
+                rows.append(dict(wvalid=1, wstrb=3, wlast=1))
+            rows.append(dict(bvalid=1))
+            result = inspect(self.trace(*rows, bits=64))
+            expected = {"wstrb": 1}
+            if beats == 2:
+                expected["boundary_4k"] = 1
+            self.assertEqual(result["counts"], expected)
+            self.assertEqual(result["events"][-1], dict(edge=2, time=15, channel="w",
+                             kind="wstrb", address=4095, data_edge=2, allowed=128, actual=192))
 
     def test_unknown_held_data(self):
         wave = self.trace(dict(arvalid=1), dict(rvalid=1, rready=0, rlast=1))

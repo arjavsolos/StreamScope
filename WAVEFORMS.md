@@ -514,6 +514,12 @@ contested bytes lose attribution until a later unambiguous write.
 These traces are synthetic. The external RAM below exercises a different
 workload.
 
+The AXI4 tests also exercise 64-bit synthetic traces with 1-, 2- and
+4-byte INCR transfers. Explicit byte addresses check unaligned starts,
+bus-word rollover and partial writes. Stalled transfers vary inactive
+lanes through X and Z. Separate cases verify active-lane diagnostics,
+illegal strobes and the 4 KiB boundary.
+
 ### Validate AXI4 reconstruction against external RTL
 
 Run `bash benchmarks/axi_ram/run.sh` with Verilator, curl, sha256sum
