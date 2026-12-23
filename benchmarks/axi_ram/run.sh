@@ -13,14 +13,17 @@ if [ ! -f "$src" ]; then
 fi
 echo "2eb669f3cd1fd912a74c024df3bea5765a3599eead1a007c63f19b6b185d55c4  $src" | sha256sum -c -
 "$v" --binary --timing --trace -Wno-WIDTH -Wno-CASEINCOMPLETE -j 3 --Mdir "$dir/obj" --top-module bench benchmarks/axi_ram/bench.sv "$src" >"$dir/build.log"
-for mode in clean cross corrupt; do
+for mode in clean cross corrupt paired paired_fault; do
     out=$dir/$mode
     mkdir -p "$out"
     (cd "$out" && ../obj/Vbench "+$mode" >sim.log)
+    rm -f "$out/result.json"
+    options=()
+    if [[ $mode == paired* ]]; then options=(--depth 2 --limit 128); fi
     rc=0
     python3 -m streamscope axi4 "$out/bus.vcd" --clock bench.clk --reset-n bench.reset_n \
-        --interface bench.s_axi --strict --readback --require-drained --fail-on-error --json "$out/result.json" >"$out/check.log" || rc=$?
-    if [ "$mode" = clean ]; then test "$rc" = 0; else test "$rc" = 1; fi
+        --interface bench.s_axi --strict --readback --require-drained --fail-on-error "${options[@]}" --json "$out/result.json" >"$out/check.log" || rc=$?
+    if [[ $mode == clean || $mode == paired ]]; then test "$rc" = 0; else test "$rc" = 1; fi
 done
 python3 - <<'PY'
 import json
@@ -70,3 +73,4 @@ if case["expected"]["address"] != 8362 or case["edges"] >= case["original"]["edg
     raise SystemExit("RAM replay lost address or failed to trim the prefix")
 PY
 python3 benchmarks/axi_ram/randomized.py "$dir"
+python3 benchmarks/axi_ram/paired.py "$dir"

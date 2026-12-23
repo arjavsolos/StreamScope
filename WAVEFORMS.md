@@ -525,7 +525,7 @@ illegal strobes and the 4 KiB boundary.
 Run `bash benchmarks/axi_ram/run.sh` with Verilator, curl, sha256sum
 and Python. The script checks the digest of the pinned
 [verilog-axi RAM](https://github.com/alexforencich/verilog-axi/blob/516bd5dadc3365b7f9e225d2af8fe0b8d804fe53/rtl/axi_ram.v).
-Each fixed scenario writes and reads 1,022 words in 18 INCR bursts per direction
+Each of the clean, cross and corrupt scenarios writes and reads 1,022 words in 18 INCR bursts per direction
 with read/write overlap, response backpressure and reused 4-bit IDs.
 The bench checks actual RAM readback. Python separately checks reconstructed
 addresses, IDs, sizes, lengths, response errors and findings.
@@ -560,6 +560,15 @@ findings. Twelve target newly written first-beat bytes and twelve target
 last-beat bytes preserved from earlier writes. Additional changes outside
 the active read lanes must produce no findings. Both runs check 560 bytes
 each. These bursts run sequentially with one outstanding request.
+
+The `paired` and `paired_fault` runs hold the first response while the
+RAM accepts a second address. Each run checks 64 reads and 64 writes.
+Pairs alternate between distinct IDs and repeated IDs. The simulator's
+`edges.txt` must show two reads and two writes outstanding together in
+all 31 overlapping pairs of read and write bursts. The checker compares
+completion edges and verifies that each of 32 corrupted reads in
+`paired_fault` points to its own source write. This RAM responds in order.
+Interleaved reads and reordered responses remain synthetic tests.
 
 ### Check RAM data integrity
 
