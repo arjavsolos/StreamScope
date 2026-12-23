@@ -502,6 +502,18 @@ semantics remain outside coverage.
   budget applies separately to outstanding reads, writes and unpaired
   W beats. The limit caps saved transactions and findings separately.
 
+### Check AXI4 concurrency in simulation
+
+Run `python -m unittest discover -s tests -p test_wave_axi4.py`.
+Seed 1706 generates clean and corrupted VCDs with 16 outstanding reads
+and 16 outstanding writes across four IDs. A separate schedule supplies
+the expected completion edges, byte values and source writes. The test
+interleaves read beats, reverses write response order across IDs and
+stalls responses. A separate overlapping-write case checks that only
+contested bytes lose attribution until a later unambiguous write.
+These traces are synthetic. The external RAM below exercises a different
+workload.
+
 ### Validate AXI4 reconstruction against external RTL
 
 Run `bash benchmarks/axi_ram/run.sh` with Verilator, curl, sha256sum

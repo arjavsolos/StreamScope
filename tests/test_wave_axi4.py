@@ -64,6 +64,102 @@ class MemoryBus(unittest.TestCase):
                           for e in result["events"]], expected)
 
 
+    def test_concurrent_bursts_against_schedule(self):
+        # Two banks avoid read/write races. Keep four requests per ID queued
+        # and identify each by its original slot, independently of the decoder.
+        rng = random.Random(1706)
+        slots = range(16)
+        words = [[rng.getrandbits(32) for _ in range(rng.randint(2, 8))]
+                 for _ in range(32)]
+        rows, expected, faults = [], [], []
+        addresses, last_data, committed = {}, {}, {}
+
+        def request(ch, slot):
+            addresses[ch, slot] = len(rows) + 1
+            return {ch+"valid": 1, ch+"id": slot % 4, ch+"addr": slot * 32,
+                    ch+"len": len(words[slot]) - 1}
+
+        def complete(ch, slot):
+            start = addresses[ch, slot]
+            count = len(words[slot])
+            tx = dict(channel=ch, address=slot * 32, id=slot % 4, address_edge=start,
+                      beats=count, received=count, bytes_per_beat=4, burst=1,
+                      errors=0, response_edge=len(rows), cycles=len(rows)-start)
+            if ch == "aw":
+                tx["last_data_edge"] = last_data[slot]
+                committed[slot] = len(rows)
+            expected.append(tx)
+
+        # Preload bank 0, then read bank 0 while writing bank 1, then drain.
+        for phase in range(3):
+            writes = [16*phase + i for i in slots] if phase < 2 else []
+            reads = [16*(phase-1) + i for i in slots] if phase else []
+            for i in slots:
+                row = request("aw", writes[i]) if writes else {}
+                if reads:
+                    row.update(request("ar", reads[i]))
+                rows.append(row)
+
+            for slot in writes:
+                for j, word in enumerate(words[slot]):
+                    rows.append(dict(wvalid=1, wdata=word, wstrb=15,
+                                     wlast=int(j == len(words[slot])-1)))
+                last_data[slot] = len(rows)
+
+            # Reverse B order across IDs only. Stripe R beats across IDs,
+            # finishing each group before reusing its IDs in the next group.
+            responses = [slot for i in range(0, len(writes), 4)
+                         for slot in reversed(writes[i:i+4])]
+            beats = [(slot, j) for i in range(0, len(reads), 4)
+                     for j in range(8) for slot in reads[i:i+4] if j < len(words[slot])]
+            for k in range(max(len(responses), len(beats))):
+                row = {}
+                if k < len(responses):
+                    row.update(bvalid=1, bid=responses[k] % 4)
+                if k < len(beats):
+                    slot, j = beats[k]
+                    last = j == len(words[slot])-1
+                    row.update(rvalid=1, rid=slot % 4, rdata=words[slot][j], rlast=int(last))
+                stall = rng.randrange(3)
+                for _ in range(stall):
+                    rows.append(dict(row, bready=0, rready=0))
+                rows.append(row)
+                if k < len(beats):
+                    if j == 1:
+                        faults.append((len(rows), stall, slot, j))
+                    if last:
+                        complete("ar", slot)
+                if k < len(responses):
+                    complete("aw", responses[k])
+
+        events = []
+        for corrupt in (False, True):
+            if corrupt:
+                for edge, stall, slot, j in faults:
+                    lane = slot % 4
+                    for row in rows[edge-stall-1:edge]:
+                        row["rdata"] ^= 1 << (8*lane)
+                    byte = words[slot][j].to_bytes(4, "little")[lane]
+                    events.append(dict(edge=edge, time=10*edge-5, channel="r", kind="readback",
+                                       address=32*slot+4*j+lane, id=slot % 4, beat=j+1,
+                                       expected=byte, actual=byte ^ 1,
+                                       write_response_edge=committed[slot]))
+            with self.subTest(corrupt=corrupt):
+                wave = self.trace(*rows)
+                result = inspect(wave, readback=True, depth=16, limit=64)
+                self.assertEqual(result["stats"], dict(active=len(rows), reads=32, writes=32,
+                                 peak_reads=16, peak_writes=16, errors=0, skipped_bytes=0,
+                                 checked_bytes=4*sum(map(len, words))))
+                self.assertEqual(result["transactions"], expected)
+                self.assertEqual(result["events"], events)
+                self.assertEqual(result["counts"], {"readback": 32} if corrupt else {})
+                self.assertFalse(any(result["pending"].values()))
+                self.assertFalse(result["held"])
+                self.assertFalse(result["outstanding"])
+                if not corrupt:
+                    with self.assertRaisesRegex(ValueError, "writes depth exceeded at edge 16"):
+                        inspect(wave, depth=15)
+
     def test_interleaving_and_repeated_ids(self):
         wave = self.trace(dict(arvalid=1,arid=1,arlen=1,araddr=8),
                           dict(arvalid=1,arid=2,araddr=16,rvalid=1,rid=1),
@@ -144,6 +240,31 @@ class MemoryBus(unittest.TestCase):
         r = inspect(wave,readback=True)
         self.assertFalse(r["counts"])
         self.assertEqual(r["stats"]["skipped_bytes"],4)
+
+    def test_concurrent_partial_writes_preserve_uncontested_lanes(self):
+        # Byte 1 has two writers. B order alone cannot resolve its value.
+        for first in (0, 1):
+            with self.subTest(first_response=first):
+                wave = self.trace(
+                    dict(awvalid=1, awid=0, wvalid=1, wlast=1, wstrb=3, wdata=0x2211),
+                    dict(awvalid=1, awid=1, wvalid=1, wlast=1, wstrb=14, wdata=0x55443300),
+                    dict(bvalid=1, bid=first),
+                    dict(bvalid=1, bid=1-first),
+                    dict(arvalid=1),
+                    dict(rvalid=1, rlast=1, rdata=0x5545ff10),
+                    dict(awvalid=1, wvalid=1, wlast=1, wstrb=2, wdata=0x6600),
+                    dict(bvalid=1),
+                    dict(arvalid=1),
+                    dict(rvalid=1, rlast=1, rdata=0x55446711))
+                result = inspect(wave, readback=True)
+                self.assertEqual(result["stats"]["checked_bytes"], 7)
+                self.assertEqual(result["stats"]["skipped_bytes"], 1)
+                self.assertEqual(result["counts"], {"readback": 3})
+                self.assertEqual(
+                    [(e["edge"], e["address"], e["expected"], e["actual"],
+                      e["write_response_edge"]) for e in result["events"]],
+                    [(6, 0, 0x11, 0x10, 3+first), (6, 2, 0x44, 0x45, 4-first),
+                     (10, 1, 0x66, 0x67, 8)])
 
     def test_memory_workspace(self):
         from streamscope.app import inspect_wave
