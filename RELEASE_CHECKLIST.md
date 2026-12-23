@@ -54,7 +54,7 @@ counter tests in `check.sh` for overflow coverage.
 | AXI4-Stream | All 1,024 qualifier and handshake combinations agree with the byte table. Verilator and Icarus each match the independent reference over 10,304 edges. Icarus checks active and masked X/Z values. Register run matches 512 beats, 64 packets and 1,920 bytes with zero pending. ZipCPU detects the expected latency violation. | Exercise additional bus widths and longer four-state traces. |
 | AXI4-Lite | All five RAM scenarios pass their expected checks. Seed 1701 matches every changed field and edge across 128 read responses. | Review all five channel dependencies against Arm IHI 0022. |
 | AXI4 | Seed 1703 matches checked and skipped byte counts and exact mismatches for 256 single-beat writes and reads. RAM replay preserves the injected fault. | Keep exercising narrow stalled WDATA and RDATA with X/Z and partial strobes. Stress concurrent IDs and overlapping addresses. |
-| APB3 | Seed 1702 matches address, direction, data and waits for 64 single-select transactions. | Verify 32 GPIO writes and reads against PULP apb_gpio. Audit wait-state transitions against Arm IHI 0024. |
+| APB3 | Seed 1702 matches address, direction, data and waits for 64 single-select transactions. | Verify 32 GPIO writes and reads against PULP apb_gpio. A simulated wrapper also checks 256 back-to-back transfers with 0–15 wait cycles and 128 injected errors under both CLI policies. Audit wait-state transitions against Arm IHI 0024. |
 | Replay | A substituted response change, edited trace and malformed case cannot pass. Interrupted extraction leaves no published partial case. | Run disk-full and permission-denied tests on supported platforms. |
 
 ## Scale and architecture
@@ -87,7 +87,7 @@ require a board.
 ## Release blockers
 
 - Run the entire matrix on a clean install and verify required CI jobs.
-- Exercise an APB target that inserts wait states. The two-simulator gate covers the stream tap only.
+- Exercise a peripheral with native wait states. The GPIO benchmark injects waits and errors in a wrapper. The two-simulator gate covers the stream tap only.
 - For hardware releases, also run bash check.sh, publish routed utilization
   and timing, and compare captured transfers with a known stimulus on
   two vendor families. Simulation alone cannot establish board behavior.

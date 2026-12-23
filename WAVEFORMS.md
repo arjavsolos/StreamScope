@@ -121,6 +121,8 @@ streamscope apb peripheral.vcd --clock tb.pclk --reset-n tb.presetn --interface 
 
 Provide a scalar peripheral select and PSEL, PENABLE, PREADY, PADDR, PWRITE and PWDATA with a shared prefix. PRDATA and PSLVERR are optional. This separate text and JSON checker tracks setup, wait states, request stability, completed reads and writes. An error response increments slave_errors and is a legal bus response. Traces beginning mid-transaction can show an access without setup. The APB checker assumes an active-low reset and omits APB4 strobes and protection attributes.
 
+Use `--fail-on-error` to exit with status 1 and a FAIL verdict for a sampled slave error, even with `--limit 0`. By default, `--strict` allows legal error responses. The checker counts PSLVERR only when PSEL, PENABLE and PREADY are all high outside reset. A known error still counts when unknown request fields prevent transaction decoding.
+
 ## Reproduce verification
 
 ```sh

@@ -67,3 +67,37 @@ class APB(unittest.TestCase):
             path = Path(tmp)/"bus.vcd"
             path.write_text(HEADER + "#5 1!")
             self.assertEqual(main(["apb", str(path), "--require-drained"]), 1)
+
+    def test_error_policy(self):
+        import io
+        import json
+        from contextlib import redirect_stdout
+        from streamscope.__main__ import main
+
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            wave = Path(tmp)/"bus.vcd"
+            out = wave.with_suffix(".json")
+            # PSLVERR is only meaningful on a completed access.
+            for write in (0, 1):
+                for error in (0, 1):
+                    wave.write_text(HEADER + f"{write}d b11 g 1h #5 1! #10 0! 1b #15 1! "
+                                    f"#20 0! 1c {error}h #25 1!")
+                    args = ["apb",str(wave),"--json",str(out),"--limit","0"]
+                    self.assertEqual(main(args+["--strict"]),0)
+                    self.assertEqual(main(args+["--fail-on-error"]),error)
+                    report = json.loads(out.read_text())
+                    self.assertEqual(report["verdict"],"FAIL" if error else "PASS")
+                    self.assertEqual(report["stats"]["slave_errors"],error)
+                    self.assertEqual(report["transactions"],[])
+
+    def test_known_error_with_unknown_request(self):
+        report = self.trace("", "1b 1c 1h bx f")
+        self.assertEqual(report["stats"]["slave_errors"],1)
+        self.assertEqual(report["counts"],{"unknown request":1})
+
+    def test_reset_during_wait(self):
+        report = self.trace("", "1b", "", "0r 1h 1c", "1r 0b 0h", "1b")
+        self.assertFalse(report["counts"])
+        self.assertEqual(report["stats"]["slave_errors"],0)
+        self.assertEqual(report["stats"]["longest"],2)
+        self.assertEqual([tx["wait"] for tx in report["transactions"]],[0])

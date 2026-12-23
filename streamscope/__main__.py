@@ -86,7 +86,7 @@ def main(argv=None):
         bus.add_argument("--require-drained", action="store_true")
         if command != "apb":
             bus.add_argument("--depth", type=int, default=4096)
-            bus.add_argument("--fail-on-error", action="store_true")
+        bus.add_argument("--fail-on-error", action="store_true")
     listing = sub.add_parser("list", help="Discover stream names")
     listing.add_argument("file", type=Path)
     listing.add_argument("--suggest-map", type=Path, help="Write candidate generic ready/valid/data triplets")
@@ -163,7 +163,7 @@ def main(argv=None):
                        any(result["pending"].values()) or bool(result["held"]))
             errors = result["stats"].get("errors", result["stats"].get("slave_errors", 0))
             result["verdict"] = classify(result["counts"], pending or not result["stats"]["active"],
-                                         bool(errors and getattr(args, "fail_on_error", False)))
+                                         bool(errors and args.fail_on_error))
             print(result["verdict"])
             if args.json:
                 distinct([args.file, args.json])
@@ -181,8 +181,8 @@ def main(argv=None):
                     print(tx)
                 if args.require_drained and (any(result["pending"].values()) or result["held"]):
                     return 1
-                if args.fail_on_error and result["stats"]["errors"]:
-                    return 1
+            if args.fail_on_error and errors:
+                return 1
             return int(args.strict and result["verdict"] != "PASS")
         if args.action == "demo":
             from .examples import demo, inject, write_vcd

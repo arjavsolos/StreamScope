@@ -28,3 +28,15 @@ if actual != expected:
     raise SystemExit("GPIO transaction mismatch")
 print("PASS 32 GPIO writes and 32 reads")
 PY
+
+"$v" --binary -Wno-CASEINCOMPLETE --timing --trace -j 3 --Mdir "$dir/wait_obj" \
+    --top-module wait_bench benchmarks/gpio/wait_bench.sv "$src" >"$dir/wait-build.log"
+(cd "$dir" && wait_obj/Vwait_bench)
+args=(apb "$dir/waits.vcd" --interface wait_bench --clock wait_bench.pclk
+      --reset-n wait_bench.presetn --strict --require-drained --limit 512)
+python3 -m streamscope "${args[@]}" --json "$dir/waits.json"
+rm -f "$dir/rejected.json"
+rc=0
+python3 -m streamscope "${args[@]}" --fail-on-error --json "$dir/rejected.json" || rc=$?
+test "$rc" = 1
+python3 benchmarks/gpio/check_waits.py "$dir"

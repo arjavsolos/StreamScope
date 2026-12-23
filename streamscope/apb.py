@@ -59,6 +59,9 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100):
                     issue("select dropped before completion")
                 pending = None
                 continue
+            # The response remains observable even if request data is unknown.
+            if f["penable"] == 1 and f["pready"] == 1 and f.get("pslverr") == 1:
+                stats["slave_errors"] += 1
             offer = (f["paddr"],f["pwrite"],f["pwdata"] if f["pwrite"] else 0)
             if None in offer or f["penable"] is None:
                 issue("unknown request")
@@ -88,9 +91,7 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100):
                 error = f.get("pslverr",0)
                 if error is None:
                     issue("unknown response")
-                elif error:
-                    stats["slave_errors"] += 1
-                elif not write and "prdata" in f and f["prdata"] is None:
+                elif not error and not write and "prdata" in f and f["prdata"] is None:
                     issue("unknown read data")
                 stats["writes" if write else "reads"] += 1
                 if len(transactions)<limit:
