@@ -568,7 +568,15 @@ Pairs alternate between distinct IDs and repeated IDs. The simulator's
 all 31 overlapping pairs of read and write bursts. The checker compares
 completion edges and verifies that each of 32 corrupted reads in
 `paired_fault` points to its own source write. This RAM responds in order.
-Interleaved reads and reordered responses remain synthetic tests.
+
+The `banks-clean` and `banks-fault` runs connect two instances of that
+RAM to a testbench-controlled response selector. Address bit 6 selects
+the bank. The selector returns the second write response first and
+alternates read beats between two IDs under backpressure. The simulator
+checks raw data before flipping one bit on each final beat in fault mode.
+The checker compares every accepted read ID in `edges.txt` with the
+planned order and verifies the source write for each of 32 faults.
+The testbench controls ordering. Neither RAM reorders requests internally.
 
 ### Check RAM data integrity
 

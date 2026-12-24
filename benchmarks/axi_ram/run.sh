@@ -74,3 +74,18 @@ if case["expected"]["address"] != 8362 or case["edges"] >= case["original"]["edg
 PY
 python3 benchmarks/axi_ram/randomized.py "$dir"
 python3 benchmarks/axi_ram/paired.py "$dir"
+
+"$v" --binary --timing --trace -Wno-WIDTH -Wno-CASEINCOMPLETE -j 3 \
+    --Mdir "$dir/bank_obj" --top-module banks benchmarks/axi_ram/banks.sv "$src" >"$dir/bank-build.log"
+for mode in clean fault; do
+    out=$dir/banks-$mode
+    mkdir -p "$out"
+    (cd "$out" && ../bank_obj/Vbanks "+$mode" >sim.log)
+    rm -f "$out/result.json"
+    rc=0
+    python3 -m streamscope axi4 "$out/bus.vcd" --clock banks.clk --reset-n banks.reset_n \
+        --interface banks.s_axi --strict --readback --require-drained --fail-on-error \
+        --depth 2 --json "$out/result.json" >"$out/check.log" || rc=$?
+    if [ "$mode" = clean ]; then test "$rc" = 0; else test "$rc" = 1; fi
+done
+python3 benchmarks/axi_ram/banks.py "$dir"
