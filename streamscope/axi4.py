@@ -49,8 +49,29 @@ def lane_value(bits, lane):
     return value(bits[end-8:end])
 
 
+class HandshakeWindows:
+    """Capture bounded, overlapping windows without retaining waveform state."""
+    radius = 6
+
+    def __init__(self):
+        self.recent = deque(maxlen=self.radius + 1)
+        self.samples = {}
+        self.until = 0
+
+    def sample(self, edge, state, codes):
+        row = "".join(state.get(code, "x") for code in codes)
+        self.recent.append((edge, row))
+        if edge <= self.until:
+            self.samples[edge] = row
+
+    def mark(self, edge):
+        if edge + self.radius > self.until:
+            self.samples.update(self.recent)
+            self.until = edge + self.radius
+
+
 def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=4096,
-            readback=False, max_bytes=DEFAULT_LIMIT):
+            readback=False, max_bytes=DEFAULT_LIMIT, capture=False):
     if max_bytes < 1:
         raise ValueError('Readback byte limit must be positive')
     with waveform(path) as wave:
@@ -77,9 +98,24 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
         if readback:
             stats.update(checked_bytes=0, skipped_bytes=0)
 
+        if capture:
+            windows = HandshakeWindows()
+            signals = []
+            for channel in FIELDS:
+                signals.extend([channel+"valid", channel+"ready"])
+                if channel in ("w", "r"):
+                    signals.append(channel+"last")
+            codes = [pins[name] for name in signals]
+            if rst:
+                signals.insert(0, "reset_n")
+                codes.insert(0, rst)
+            addresses_left = limit
+
         def issue(channel,kind,**details):
             counts[kind] += 1
             if len(events)<limit:
+                if capture:
+                    windows.mark(edge)
                 events.append(dict(edge=edge,time=tick,channel=channel,kind=kind,**details))
 
         def clear():
@@ -96,6 +132,8 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
         wanted = set(pins.values()) | {rst}
         edge = 0
         for edge,(tick,state) in enumerate(wave.edges(clk,wanted),1):
+            if capture:
+                windows.sample(edge, state, codes)
             if rst and state.get(rst)!="1":
                 if state.get(rst)!="0":
                     issue("reset","unknown")
@@ -212,11 +250,16 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                 pending[kind] -= 1
                 stats[kind] += 1
                 if len(txs)<limit:
+                    if capture:
+                        windows.mark(edge)
                     txs.append(dict(tx,response_edge=edge,cycles=edge-tx["address_edge"]))
 
             for ch,kind in (("ar","reads"),("aw","writes")):
                 if ch not in accepted:
                     continue
+                if capture and addresses_left:
+                    windows.mark(edge)
+                    addresses_left -= 1
                 f = accepted[ch]
                 n, size, burst, addr = f["len"]+1, 1<<f["size"], f["burst"], f["addr"]
                 if size>bits//8:
@@ -277,5 +320,8 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
         queues = chain([aw], responses["b"].values(), responses["r"].values())
         outstanding = [dict(channel=t["channel"], address_edge=t["address_edge"])
                        for t in islice(chain.from_iterable(queues), limit)]
-        return dict(name=interface,edges=edge,outstanding=outstanding,stats=stats,counts=dict(counts),events=events,
+        result = dict(name=interface,edges=edge,outstanding=outstanding,stats=stats,counts=dict(counts),events=events,
                     transactions=txs,pending=dict(pending,unpaired_w=len(data)),held=sorted(held))
+        if capture:
+            result["wave"] = dict(signals=signals, samples=windows.samples, radius=windows.radius)
+        return result

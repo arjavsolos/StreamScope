@@ -286,6 +286,36 @@ class MemoryBus(unittest.TestCase):
                              {0: dict(read=read, write=write)})
         self.assertEqual(memory_links([], report["events"]), {0: dict(read=None, write=None)})
 
+    def test_handshake_windows(self):
+        rows = [dict(rst_n=0), dict(arvalid=1)] + [{} for _ in range(30)]
+        rows += [dict(rvalid=1, rready=0, rlast=1), dict(rvalid=1, rlast=1)]
+        rows += [{} for _ in range(20)]
+        path = self.trace(*rows)
+        plain = inspect(path)
+        self.assertNotIn("wave", plain)
+        report = inspect(path, capture=True)
+        wave = report.pop("wave")
+        self.assertEqual(report, plain)
+        self.assertEqual(set(wave["samples"]), set(range(1, 9)) | set(range(28, 41)))
+        self.assertNotIn("rdata", wave["signals"])
+        for edge, signal, expected in ((1, "reset_n", "0"), (2, "arvalid", "1"),
+                                       (33, "rready", "0"), (34, "rready", "1"),
+                                       (34, "rlast", "1"), (35, "rvalid", "0")):
+            self.assertEqual(wave["samples"][edge][wave["signals"].index(signal)], expected)
+        self.assertEqual(inspect(path, capture=True, limit=0)["wave"]["samples"], {})
+
+    def test_finding_windows_survive_transaction_limit(self):
+        path = self.trace(dict(arvalid=1), dict(rvalid=1, rlast=1),
+                          *([{}]*20), dict(rvalid=1), dict(rvalid=1))
+        path.write_text(path.read_text().replace("#220 0! 1@", "#220 0! x@").replace("#230 0! 1@", "#230 0! z@"))
+        result = inspect(path, capture=True, limit=1)
+        self.assertEqual(result["events"][0]["edge"], 23)
+        wave = result["wave"]
+        self.assertEqual(wave["samples"][23][wave["signals"].index("reset_n")], "x")
+        self.assertEqual(wave["samples"][24][wave["signals"].index("reset_n")], "z")
+        self.assertEqual(max(wave["samples"]), 24)
+        self.assertNotIn(15, wave["samples"])
+
     def test_memory_workspace(self):
         from streamscope.app import inspect_wave
         import json
@@ -297,6 +327,7 @@ class MemoryBus(unittest.TestCase):
         data = json.loads(page.split("const data=",1)[1].split(";\n",1)[0])
         self.assertEqual(data["events"][0]["kind"],"readback")
         self.assertEqual(data["stats"]["checked_bytes"],4)
+        self.assertIn("4", data["wave"]["samples"])
         self.assertEqual(data["links"], {"0": {"read": 1, "write": 0}})
 
     def test_changed_field_evidence(self):

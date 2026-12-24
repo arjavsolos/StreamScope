@@ -634,6 +634,18 @@ write can touch the same byte more than once, so the report links to the
 burst without picking a write beat. The evidence shows where the byte
 diverged from the RAM model. It cannot identify a faulty RTL statement.
 
+The handshake waveform follows the selected finding or burst. Choose
+**Address** or **Completion** to jump between handshakes. Click an edge
+or use **−1** and **+1** to inspect the sampled levels. Signals show
+the whole bus just before each clock edge, including unrelated IDs.
+The display preserves X/Z values and includes reset when available.
+
+The workspace saves six edges on each side of up to 2,000 accepted
+address requests, 2,000 saved completions and 2,000 findings. Overlapping
+windows share samples. Missing edges cannot be navigated and the Address
+button is disabled if its sample was omitted. The trace stores handshake,
+LAST and reset levels only. The command-line JSON format is unchanged.
+
 The map describes declared ranges before write strobes. Click a beat to
 filter by its first byte. The local report saves up to 2,000 completed
 bursts and 2,000 events. Its timeline and outstanding graph use only saved

@@ -51,7 +51,7 @@ def inspect_wave(root, wave, options):
         from .axi4 import inspect
         result = inspect(wave, interface=options.get("bus") or None,
                          clock=options.get("clock") or None, reset_n=options.get("reset_n") or None,
-                         readback=bool(options.get("readback")), limit=2000)
+                         readback=bool(options.get("readback")), limit=2000, capture=True)
         result["links"] = memory_links(result["transactions"], result["events"])
         stats = result["stats"]
         result["verdict"] = classify(result["counts"], not stats["active"] or

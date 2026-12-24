@@ -25,6 +25,19 @@ svg{width:100%;height:75px;background:#f4f9fc}small{color:#526a80}#info{overflow
 button:disabled{opacity:.65;cursor:default}
 #evidence h2{font-size:22px;overflow-wrap:anywhere}
 #map{padding:6px 4px}
+#waveScroll{overflow:auto;position:relative;border-radius:8px;background:#10283a;color:#deebf4;margin:12px 0}
+#signals{display:grid;font:12px/25px monospace;text-align:center}
+#signals button{padding:4px 0;background:#18384e;border:0;border-radius:0;font:inherit}
+#signals .pin{position:sticky;left:0;z-index:2;background:#18384e;text-align:left;padding:0 8px}
+.level{float:right;color:#69f1ce}
+.bit{position:relative;border-right:1px solid #204459;cursor:pointer;height:25px}
+.bit.high:before,.bit.low:before{content:"";position:absolute;left:0;right:-1px;top:5px;border-top:2px solid #61dfc3}
+.bit.low:before{top:19px;border-color:#7caec8}
+.bit.transition:after{content:"";position:absolute;left:0;top:5px;height:15px;border-left:2px solid #61dfc3}
+.bit.unknown{color:#ffcd84}
+#signals .now,#signals button:hover{background:#335474}
+#signals button.now{color:#ffdc94;box-shadow:inset 0 -3px #ffbd52}
+#cursor{font-weight:650;min-width:85px}
 </style>
 <header><b>StreamScope / AXI4 memory</b> · <span id="name"></span></header>
 <main><section><h2 id="stats"></h2><p id="coverage"></p><p id="scope"></p><div id="events"></div></section>
@@ -37,6 +50,14 @@ button:disabled{opacity:.65;cursor:default}
 <div>Observed<strong id="actual"></strong></div></div>
 <p id="source"></p></div>
 <div class="actions"><button id="write"></button><button id="read"></button></div>
+</section>
+<section id="trace" hidden>
+<h2 id="traceTitle"></h2>
+<div class="actions"><button id="start">Address</button><button id="finish">Completion</button>
+<button id="earlier" aria-label="Previous edge">−1</button>
+<span id="cursor" aria-live="polite"></span><button id="later" aria-label="Next edge">+1</button></div>
+<div id="waveScroll"><div id="signals"></div></div>
+<small>Bus signals sampled just before each rising edge. Select a column to inspect its values. Navigation stops at gaps in the saved samples.</small>
 </section>
 <section><h2>Outstanding bursts</h2><small>Blue reads · green writes · address acceptance to completion, by rising edge. Chart includes saved completions and unfinished bursts through the final edge.</small>
 <svg id="chart" viewBox="0 0 1000 80" preserveAspectRatio="none"></svg>
@@ -87,6 +108,76 @@ function covers(t,a){
  for(let i=0;i<t.beats;i++){const [l,h]=span(t,i);if(l<=a&&a<=h)return true}
  return false;
 }
+const {samples,signals,radius}=data.wave;
+let cursor=0, selectedBurst=null;
+function moveCursor(edge){
+ if(!samples[edge])return;
+ cursor=edge;
+ text('cursor','Edge '+edge);
+ $('earlier').disabled=!samples[edge-1];
+ $('later').disabled=!samples[edge+1];
+ for(const cell of $('signals').querySelectorAll('[data-edge]')){
+  const selected=Number(cell.dataset.edge)===edge;
+  cell.classList.toggle('now',selected);
+  if(cell.tagName==='BUTTON')cell.setAttribute('aria-pressed',String(selected));
+ }
+ const codes=samples[edge];
+ for(const [i,label] of [...$('signals').querySelectorAll('.level')].entries())label.textContent=codes[i].toUpperCase();
+ const selected=$('signals').querySelector('button.now');
+ if(selected){
+  const view=$('waveScroll');
+  view.scrollLeft=selected.offsetLeft-(view.clientWidth-selected.offsetWidth)/2-47;
+ }
+}
+function waveform(edge,burst,reason){
+ const root=$('signals');
+ root.replaceChildren();
+ $('trace').hidden=false;
+ text('traceTitle',reason+' · edge '+edge);
+ for(const [id,at] of [['start',burst?.address_edge],['finish',burst?.response_edge]]){
+  $(id).disabled=!samples[at];
+  $(id).onclick=()=>waveform(at,burst,id==='start'?'Address accepted':'Burst completed');
+ }
+ const columns=[];
+ for(let i=Math.max(1,edge-radius);i<=Math.min(end,edge+radius);i++)if(samples[i])columns.push(i);
+ root.style.gridTemplateColumns='94px repeat('+columns.length+',minmax(48px,1fr))';
+ function cell(tag,cls,value,at){
+  const el=document.createElement(tag);
+  el.className=cls;el.textContent=value;
+  if(at!=null)el.dataset.edge=at;
+  root.append(el);
+  return el;
+ }
+ cell('div','pin','Signal');
+ for(const at of columns){
+  const button=cell('button','tick',at,at);
+  button.onclick=()=>moveCursor(at);
+  button.setAttribute('aria-label','Inspect edge '+at);
+ }
+ signals.forEach((name,i)=>{
+  const pin=cell('div','pin',name.toUpperCase());
+  const label=document.createElement('span');
+  label.className='level';pin.append(label);
+  let prev;
+  for(const at of columns){
+   const bit=samples[at][i], known=bit==='1'||bit==='0';
+   const el=cell('div','bit '+(known?(bit==='1'?'high':'low'):'unknown'),known?'':bit.toUpperCase(),at);
+   if(known&&prev!=null&&prev!==bit)el.classList.add('transition');
+   el.title=name.toUpperCase()+' at edge '+at+' = '+bit;
+   el.onclick=()=>moveCursor(at);
+   prev=known?bit:null;
+  }
+ });
+ moveCursor(edge);
+}
+function step(delta){
+ const edge=cursor+delta;
+ if($('signals').querySelector('button[data-edge="'+edge+'"]'))moveCursor(edge);
+ else waveform(edge,selectedBurst,'Sample');
+}
+$('earlier').onclick=()=>step(-1);
+$('later').onclick=()=>step(1);
+
 const faults=new Map(), findings=[];
 for(const [index,e] of events.entries()){
  const b=document.createElement('button'), link=data.links[index];
@@ -102,8 +193,12 @@ for(const [index,e] of events.entries()){
   b.onclick=()=>showFinding(position);
  }else{
   const target=tx.find(t=>t.channel===e.channel&&t.address_edge===e.edge);
-  if(target)b.onclick=()=>{clearFilters();draw(target);$('map').scrollIntoView({block:'nearest'})};
-  else b.disabled=true;
+  b.onclick=()=>{
+   if(target){clearFilters();draw(target)}
+   selectedBurst=target;
+   waveform(e.edge,target,e.kind);
+   $('trace').scrollIntoView({block:'nearest'});
+  };
  }
  $('events').append(b);
 }
@@ -128,10 +223,11 @@ function showFinding(index){
   const button=$(id);
   button.disabled=!t;
   button.textContent=label+(t?' · ID '+t.id+' · edges '+t.address_edge+'–'+t.response_edge:' · burst unavailable');
-  button.onclick=t?()=>{jump(t,e);$('info').scrollIntoView({block:'center'})}:null;
+  button.onclick=t?()=>{jump(t,e);$('trace').scrollIntoView({block:'nearest'})}:null;
  }
  if(read||write)jump(read||write,e);
  else{clearFilters();$('addr').value=hex(e.address);draw()}
+ if(!read){selectedBurst=null;waveform(e.edge,null,'Read finding')}
 }
 function jump(t,e){
  clearFilters();
@@ -145,11 +241,13 @@ function jump(t,e){
    if(low<=addr&&addr<=high){beat=i+1;break}
   }
  }
- draw(t,beat);
+ draw(t,beat,t.channel==='ar'?e.edge:null);
 }
 $('prev').onclick=()=>showFinding(active-1);
 $('next').onclick=()=>showFinding(active+1);
-function select(t,beat){
+function select(t,beat,findingEdge){
+ selectedBurst=t;
+ waveform(findingEdge??t.response_edge,t,findingEdge?'Read finding':title(t)+' ID '+t.id+' completed');
  text('info',title(t)+' ID '+t.id+' · '+['FIXED','INCR','WRAP','reserved'][t.burst]+' · '+t.received+' of '+t.beats+' beats · '+t.bytes_per_beat+' bytes/beat · '+t.errors+' errors');
  $('map').replaceChildren();
  for(let i=0;i<t.beats;i++){
@@ -164,7 +262,7 @@ function select(t,beat){
  $('map').scrollLeft=bad?bad.offsetLeft-$('map').offsetLeft:0;
 }
 function clearFilters(){for(const k of ['dir','id','addr'])$(k).value=''}
-function draw(focus,beat){
+function draw(focus,beat,findingEdge){
  $('rows').replaceChildren();
  const address=$('addr').value.trim(),id=$('id').value.trim();
  const valid=v=>!v||/^(0x[0-9a-f]+|[0-9]+)$/i.test(v);
@@ -172,7 +270,7 @@ function draw(focus,beat){
    (!id||BigInt(id)===BigInt(t.id))&&(!address||covers(t,BigInt(address))));
  text('count',list.length+' matching bursts');
  const current=list.includes(focus)?focus:list[0];
- if(current)select(current,beat);else{$('map').replaceChildren();text('info','No matching burst')}
+ if(current)select(current,beat,findingEdge);else{$('trace').hidden=true;$('map').replaceChildren();text('info','No matching burst')}
  for(const t of list){
   const r=$('rows').insertRow(),b=document.createElement('button');
   if(t===current)r.className='chosen';
