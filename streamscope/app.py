@@ -19,6 +19,32 @@ from .verdict import classify
 LIMIT = 100 * 1024**2
 
 
+def memory_links(transactions, events):
+    """Map saved byte findings to burst indices in the completion-ordered report."""
+    from bisect import bisect_left
+
+    writes, reads = {}, {}
+    for index, tx in enumerate(transactions):
+        if tx["channel"] == "aw":
+            writes[tx["response_edge"]] = index
+        else:
+            reads.setdefault(tx["id"], []).append((tx["response_edge"], index))
+
+    links = {}
+    for index, event in enumerate(events):
+        if event["kind"] not in ("readback", "unknown_read"):
+            continue
+        # Shared IDs complete in order. Only the earliest completion at or
+        # after this beat can own it, even when address ranges overlap.
+        queue = reads.get(event["id"], [])
+        pos = bisect_left(queue, (event["edge"],))
+        read = queue[pos][1] if pos < len(queue) else None
+        if read is not None and transactions[read]["address_edge"] >= event["edge"]:
+            read = None
+        links[index] = dict(read=read, write=writes.get(event["write_response_edge"]))
+    return links
+
+
 def inspect_wave(root, wave, options):
     from .__main__ import main
     if options.get("memory"):
@@ -26,6 +52,7 @@ def inspect_wave(root, wave, options):
         result = inspect(wave, interface=options.get("bus") or None,
                          clock=options.get("clock") or None, reset_n=options.get("reset_n") or None,
                          readback=bool(options.get("readback")), limit=2000)
+        result["links"] = memory_links(result["transactions"], result["events"])
         stats = result["stats"]
         result["verdict"] = classify(result["counts"], not stats["active"] or
                                      any(result["pending"].values()) or bool(result["held"]),

@@ -623,8 +623,16 @@ interface if discovery finds several buses. For the RAM benchmark enter
 `bench.s_axi`, clock `bench.clk` and active-low reset `bench.reset_n`.
 Enable RAM readback only under the assumptions above. Load
 `build/axi_ram/corrupt/bus.vcd` and select the mismatch at edge 619.
-Beat 43 spans 0x20A8 through 0x20AB. Search 0x20AA to see the write
-and read whose address ranges contain that byte.
+The byte finding shows expected and observed values and filters the timeline
+to 0x20AA. Choose **Source write** to inspect the write acknowledged at
+edge 561 or **Affected read** to return to beat 43 at 0x20A8–0x20AB.
+Use **Previous** and **Next** to step through saved byte findings.
+**Clear filters** restores the full timeline.
+
+A disabled link means the burst is absent from the saved report. A FIXED
+write can touch the same byte more than once, so the report links to the
+burst without picking a write beat. The evidence shows where the byte
+diverged from the RAM model. It cannot identify a faulty RTL statement.
 
 The map describes declared ranges before write strobes. Click a beat to
 filter by its first byte. The local report saves up to 2,000 completed

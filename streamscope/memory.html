@@ -13,9 +13,31 @@ button{cursor:pointer}button:hover,.chosen{background:#daf4ee}#events{max-height
 td,th{text-align:left;padding:6px 10px;border-bottom:1px solid #dfebef}th{background:#edf3f8;position:sticky;top:0;z-index:1}
 .track{min-width:200px;background:#eaf0f5;height:12px;border-radius:4px}i{display:block;height:100%;border-radius:4px}
 svg{width:100%;height:75px;background:#f4f9fc}small{color:#526a80}#info{overflow-wrap:anywhere}
+#evidence{border-top:3px solid #be4626}
+#events button[aria-current=true],.focusBeat{outline:2px solid #982e14;outline-offset:1px}
+#evidence nav,.actions,.compare{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#position{margin-right:auto;color:#526a80;font-weight:600}
+.compare{margin:14px 0}
+.compare div{background:#e6f6f2;border-radius:8px;flex:1;padding:10px 16px;min-width:110px}
+.compare div+div{background:#ffede6;color:#882815}
+.compare strong{display:block;font:600 22px monospace}
+#read{background:#17599d;color:white}#write{color:#006657;border-color:#00836c}
+button:disabled{opacity:.65;cursor:default}
+#evidence h2{font-size:22px;overflow-wrap:anywhere}
+#map{padding:6px 4px}
 </style>
 <header><b>StreamScope / AXI4 memory</b> · <span id="name"></span></header>
 <main><section><h2 id="stats"></h2><p id="coverage"></p><p id="scope"></p><div id="events"></div></section>
+<section id="evidence" hidden aria-labelledby="reason">
+<nav aria-label="Byte findings"><span id="position"></span>
+<button id="prev">Previous</button><button id="next">Next</button></nav>
+<div aria-live="polite" aria-atomic="true">
+<h2 id="reason"></h2><small id="detail"></small>
+<div class="compare"><div>Expected<strong id="expected"></strong></div>
+<div>Observed<strong id="actual"></strong></div></div>
+<p id="source"></p></div>
+<div class="actions"><button id="write"></button><button id="read"></button></div>
+</section>
 <section><h2>Outstanding bursts</h2><small>Blue reads · green writes · address acceptance to completion, by rising edge. Chart includes saved completions and unfinished bursts through the final edge.</small>
 <svg id="chart" viewBox="0 0 1000 80" preserveAspectRatio="none"></svg>
 <div id="axis"></div></section>
@@ -65,40 +87,84 @@ function covers(t,a){
  for(let i=0;i<t.beats;i++){const [l,h]=span(t,i);if(l<=a&&a<=h)return true}
  return false;
 }
-function matches(t,e){
- return t.channel==='ar'&&String(t.id)===String(e.id)&&e.edge>t.address_edge&&e.edge<=t.response_edge&&
- ['readback','unknown_read'].includes(e.kind)&&covers(t,BigInt(e.address));
-}
-const faults=new Map();
-for(const e of events){
- const b=document.createElement('button');
+const faults=new Map(), findings=[];
+for(const [index,e] of events.entries()){
+ const b=document.createElement('button'), link=data.links[index];
  b.textContent=e.kind+' · '+e.channel.toUpperCase()+' edge '+e.edge+(e.address==null?'':' · '+hex(e.address))+
    (e.expected!=null&&e.address!=null?' · expected '+hex(e.expected)+' / observed '+hex(e.actual):'');
- const target=tx.find(t=>matches(t,e))||tx.find(t=>t.channel===e.channel&&t.address_edge===e.edge);
- if(target){
-  if(matches(target,e)){
-   if(!faults.has(target))faults.set(target,new Set());
-   faults.get(target).add(e.beat);
+ if(link){
+  const read=tx[link.read], write=tx[link.write], position=findings.length;
+  findings.push({e,read,write,b});
+  if(read){
+   if(!faults.has(read))faults.set(read,new Set());
+   faults.get(read).add(e.beat);
   }
-  b.onclick=()=>{clearFilters();draw(target);$('map').scrollIntoView({block:'nearest'})};
- }else b.disabled=true;
+  b.onclick=()=>showFinding(position);
+ }else{
+  const target=tx.find(t=>t.channel===e.channel&&t.address_edge===e.edge);
+  if(target)b.onclick=()=>{clearFilters();draw(target);$('map').scrollIntoView({block:'nearest'})};
+  else b.disabled=true;
+ }
  $('events').append(b);
 }
-function select(t){
+let active=-1;
+function showFinding(index){
+ const {e,read,write,b}=findings[index];
+ if(active>=0)findings[active].b.removeAttribute('aria-current');
+ active=index;
+ b.setAttribute('aria-current','true');
+ const container=$('events'), rect=b.getBoundingClientRect(), area=container.getBoundingClientRect();
+ if(rect.top<area.top||rect.bottom>area.bottom)container.scrollTop+=rect.top-area.top;
+ $('evidence').hidden=false;
+ text('position','Byte finding '+(index+1)+' of '+findings.length);
+ $('prev').disabled=index===0;
+ $('next').disabled=index===findings.length-1;
+ text('reason',(e.kind==='unknown_read'?'Unknown read data at ':'Read mismatch at ')+hex(e.address));
+ text('detail','Read ID '+e.id+' · beat '+e.beat+' · edge '+e.edge);
+ text('expected',hex(e.expected));
+ text('actual',hex(e.actual));
+ text('source','The expected byte comes from the write acknowledged at edge '+e.write_response_edge+'.');
+ for(const [id,t,label] of [['write',write,'Source write'],['read',read,'Affected read']]){
+  const button=$(id);
+  button.disabled=!t;
+  button.textContent=label+(t?' · ID '+t.id+' · edges '+t.address_edge+'–'+t.response_edge:' · burst unavailable');
+  button.onclick=t?()=>{jump(t,e);$('info').scrollIntoView({block:'center'})}:null;
+ }
+ if(read||write)jump(read||write,e);
+ else{clearFilters();$('addr').value=hex(e.address);draw()}
+}
+function jump(t,e){
+ clearFilters();
+ $('addr').value=hex(e.address);
+ let beat=t.channel==='ar'?e.beat:null;
+ // FIXED bursts can write the same byte repeatedly. Only focus a unique range.
+ if(t.channel==='aw'&&[1,2].includes(t.burst)){
+  const addr=BigInt(e.address);
+  for(let i=0;i<t.beats;i++){
+   const [low,high]=span(t,i);
+   if(low<=addr&&addr<=high){beat=i+1;break}
+  }
+ }
+ draw(t,beat);
+}
+$('prev').onclick=()=>showFinding(active-1);
+$('next').onclick=()=>showFinding(active+1);
+function select(t,beat){
  text('info',title(t)+' ID '+t.id+' · '+['FIXED','INCR','WRAP','reserved'][t.burst]+' · '+t.received+' of '+t.beats+' beats · '+t.bytes_per_beat+' bytes/beat · '+t.errors+' errors');
  $('map').replaceChildren();
  for(let i=0;i<t.beats;i++){
   const [a,z]=span(t,i),b=document.createElement('button');
   b.textContent='#'+(i+1)+' '+hex(a)+'–'+hex(z);
   if(faults.get(t)?.has(i+1))b.className='fault';
+  if(i+1===beat)b.classList.add('focusBeat');
   b.onclick=()=>{$('addr').value=hex(a);draw(t)};
   $('map').append(b);
  }
- const bad=$('map').querySelector('.fault');
+ const bad=$('map').querySelector('.focusBeat')||$('map').querySelector('.fault');
  $('map').scrollLeft=bad?bad.offsetLeft-$('map').offsetLeft:0;
 }
 function clearFilters(){for(const k of ['dir','id','addr'])$(k).value=''}
-function draw(focus){
+function draw(focus,beat){
  $('rows').replaceChildren();
  const address=$('addr').value.trim(),id=$('id').value.trim();
  const valid=v=>!v||/^(0x[0-9a-f]+|[0-9]+)$/i.test(v);
@@ -106,7 +172,7 @@ function draw(focus){
    (!id||BigInt(id)===BigInt(t.id))&&(!address||covers(t,BigInt(address))));
  text('count',list.length+' matching bursts');
  const current=list.includes(focus)?focus:list[0];
- if(current)select(current);else{$('map').replaceChildren();text('info','No matching burst')}
+ if(current)select(current,beat);else{$('map').replaceChildren();text('info','No matching burst')}
  for(const t of list){
   const r=$('rows').insertRow(),b=document.createElement('button');
   if(t===current)r.className='chosen';
@@ -123,5 +189,5 @@ function draw(focus){
 }
 for(const k of ['dir','id','addr'])$(k).oninput=()=>draw();
 $('clear').onclick=()=>{clearFilters();draw()};
-draw(faults.keys().next().value);
+if(findings.length)showFinding(0);else draw();
 </script></html>

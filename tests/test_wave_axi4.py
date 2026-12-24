@@ -269,6 +269,23 @@ class MemoryBus(unittest.TestCase):
                     [(6, 0, 0x11, 0x10, 3+first), (6, 2, 0x44, 0x45, 4-first),
                      (10, 1, 0x66, 0x67, 8)])
 
+    def test_memory_links_reused_id_and_partial_report(self):
+        from streamscope.app import memory_links
+
+        wave = self.trace(
+            dict(awvalid=1, awid=7, wvalid=1, wlast=1, wstrb=15, wdata=1),
+            dict(bvalid=1, bid=7),
+            dict(arvalid=1, arid=3),
+            dict(arvalid=1, arid=3, arlen=1),
+            dict(rvalid=1, rid=3, rlast=1, rdata=1),
+            dict(rvalid=1, rid=3, rdata=2),
+            dict(rvalid=1, rid=3, rlast=1))
+        for limit, read, write in ((3, 2, 0), (2, None, 0), (1, None, 0)):
+            report = inspect(wave, readback=True, limit=limit)
+            self.assertEqual(memory_links(report["transactions"], report["events"]),
+                             {0: dict(read=read, write=write)})
+        self.assertEqual(memory_links([], report["events"]), {0: dict(read=None, write=None)})
+
     def test_memory_workspace(self):
         from streamscope.app import inspect_wave
         import json
@@ -280,6 +297,7 @@ class MemoryBus(unittest.TestCase):
         data = json.loads(page.split("const data=",1)[1].split(";\n",1)[0])
         self.assertEqual(data["events"][0]["kind"],"readback")
         self.assertEqual(data["stats"]["checked_bytes"],4)
+        self.assertEqual(data["links"], {"0": {"read": 1, "write": 0}})
 
     def test_changed_field_evidence(self):
         wave = self.trace(dict(awvalid=1,awready=0,awid=1),
