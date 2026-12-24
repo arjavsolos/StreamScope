@@ -115,6 +115,17 @@ Instantiate the generated checker in a testbench with its named pins wired to th
 
 ### APB3
 
+Run `bash benchmarks/apb_cdc/run.sh` with Verilator to check the
+[ZipCPU APB bridge and memory](https://github.com/ZipCPU/wb2axip/tree/2e8d3bc2d26ddc33d1881022a2a2b9d3f0c16b9b/rtl).
+Each run writes 64 words and reads them in reverse order. The bridge
+generates upstream waits while memory runs at either 2.5 or 0.625 times
+the source frequency. The downstream memory itself has zero wait cycles.
+
+Under `build/apb_cdc/{fast,slow}/`, compare `s.json` (source) and `m.json`
+(memory) with `access.txt`. Each log row records the side, local rising
+edge and PREADY during an access. Each report uses its own clock and reset.
+This test covers the shared APB3 signals and full-word accesses only.
+
 ```sh
 streamscope apb peripheral.vcd --clock tb.pclk --reset-n tb.presetn --interface tb.uart --json bus.json --strict
 ```

@@ -7,7 +7,7 @@ network access on the first run, or cached sources matching the scripts.
 
 Run `bash release_check.sh` in a disposable checkout on Linux. The script
 builds the package, exercises its installed CLI, compares FST and VCD
-fault windows, tests generated assertions, runs five external simulations,
+fault windows, tests generated assertions, runs six external simulation suites,
 compares RTL and Python fault masks and runs the hardware suite. It stops
 on the first unexpected exit. It regenerates local simulation results.
 Install Icarus Verilog (iverilog and vvp), a C/C++ toolchain, make, zlib and LZ4 development headers. See
@@ -22,6 +22,7 @@ set -e
 python3 -m unittest discover -s tests -p 'test_wave*.py'
 bash benchmarks/register/run.sh
 bash benchmarks/gpio/run.sh
+bash benchmarks/apb_cdc/run.sh
 python3 -m benchmarks.parity.check
 bash benchmarks/zipcpu/run.sh
 bash benchmarks/axil_ram/run.sh
@@ -54,7 +55,7 @@ counter tests in `check.sh` for overflow coverage.
 | AXI4-Stream | All 1,024 qualifier and handshake combinations agree with the byte table. Verilator and Icarus each match the independent reference over 10,304 edges. Icarus checks active and masked X/Z values. Register run matches 512 beats, 64 packets and 1,920 bytes with zero pending. ZipCPU detects the expected latency violation. | Exercise additional bus widths and longer four-state traces. |
 | AXI4-Lite | All five RAM scenarios pass their expected checks. Seed 1701 matches every changed field and edge across 128 read responses. | Review all five channel dependencies against Arm IHI 0022. |
 | AXI4 | Seed 1703 matches checked and skipped byte counts and exact mismatches for 256 single-beat writes and reads. Seeds 1704 and 1705 verify 520 bursts across clean and corrupted runs, including the source write for 32 injected byte faults. Seed 1706 checks interleaved reads, reordered write responses and 16 outstanding bursts per direction in synthetic VCDs. 64-bit VCD tests cover narrow and unaligned INCR bursts, stalled X/Z lanes and partial strobes. Seed 1707 checks all four start lanes on the external 32-bit RAM with 104 bursts and 24 active-byte faults. Paired RAM runs verify two concurrent reads and two concurrent writes with shared and distinct IDs. Two external RAM banks with testbench-controlled ordering exercise interleaved reads and reversed B responses. RAM replay preserves the injected fault. | Exercise native reordering in a third-party interconnect. |
-| APB3 | Seed 1702 matches address, direction, data and waits for 64 single-select transactions. | Verify 32 GPIO writes and reads against PULP apb_gpio. A simulated wrapper also checks 256 back-to-back transfers with 0–15 wait cycles and 128 injected errors under both CLI policies. Audit wait-state transitions against Arm IHI 0024. |
+| APB3 | Seed 1702 matches address, direction, data and waits for 64 single-select transactions. ZipCPU apbxclk generates native waits for 256 transfers checked in both clock domains. | Verify 32 GPIO writes and reads against PULP apb_gpio. A simulated wrapper also checks 256 back-to-back transfers with 0–15 wait cycles and 128 injected errors under both CLI policies. Audit wait-state transitions against Arm IHI 0024. |
 | Replay | A substituted response change, edited trace and malformed case cannot pass. Interrupted extraction leaves no published partial case. | Run disk-full and permission-denied tests on supported platforms. |
 
 ## Scale and architecture
@@ -87,7 +88,7 @@ require a board.
 ## Release blockers
 
 - Run the entire matrix on a clean install and verify required CI jobs.
-- Exercise a peripheral with native wait states. The GPIO benchmark injects waits and errors in a wrapper. The two-simulator gate covers the stream tap only.
+- Exercise a peripheral that stalls internally. The APB bridge supplies native waits, while its downstream memory responds immediately. The two-simulator gate covers the stream tap only.
 - For hardware releases, also run bash check.sh, publish routed utilization
   and timing, and compare captured transfers with a known stimulus on
   two vendor families. Simulation alone cannot establish board behavior.

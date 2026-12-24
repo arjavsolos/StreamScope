@@ -12,7 +12,7 @@ python3 -m pip install --no-deps --no-build-isolation --target "$work/package" .
     PYTHONPATH="$work/package" python3 -m streamscope quickstart
 )
 CHECK_FST=1 bash tests/check_wave.sh --rtl
-for suite in register zipcpu axil_ram axi_ram gpio; do
+for suite in register zipcpu axil_ram axi_ram gpio apb_cdc; do
     bash "benchmarks/$suite/run.sh"
 done
 python3 -m benchmarks.parity.check
