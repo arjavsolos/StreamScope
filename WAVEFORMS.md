@@ -31,6 +31,20 @@ The final command should return 1 because new findings are expected. In current.
 
 VS Code provides tasks for discovery, analyzing the active VCD, APB checks, tests and a small benchmark. For very large captures run the CLI directly without opening the file in the editor.
 
+For an optional desktop and mobile smoke test with Playwright and Chromium installed, run `PYTHONPATH=. python tests/workspace_browser.py` from the repository root. Set `CHROMIUM` to use a specific browser executable.
+
+## Review stream findings
+
+Run `python -m streamscope app` and choose **Try fault demo**. Diagnostics
+opens the earliest saved failure across all interfaces. **Previous** and
+**Next** follow failures in edge order, then unknown samples. They switch
+interfaces and clear the event type filter. The list covers saved events
+only. Check the selected interface's count for omitted findings.
+
+Choose **Waveforms** to inspect sampled pins. The detailed event plot
+shows the event neighborhood even when the raw waveform window is elsewhere.
+The same navigation works in a saved Diagnostics report.
+
 ## Inspect your own design
 
 ```sh
