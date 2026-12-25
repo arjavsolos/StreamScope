@@ -45,6 +45,17 @@ Choose **Waveforms** to inspect sampled pins. The detailed event plot
 shows the event neighborhood even when the raw waveform window is elsewhere.
 The same navigation works in a saved Diagnostics report.
 
+In **Choose signals**, search by interface or pin name. Search filters the
+choices without changing plotted rows. **Interface defaults** replaces the
+selection with the current interface’s available VALID, READY, DATA and LAST
+pins. Zoom keeps cursor B in view and shows the displayed edge range.
+
+Tap a cell to move B, or enter a sampled edge in **B** and press **Go**.
+Choose **Set A here** to mark a reference, then move B to measure the signed
+difference B − A in cycles. **Swap A/B** returns to the reference. With
+keyboard focus on the waveform grid, use the left and right arrow keys to
+move B or Shift plus an arrow key to move A.
+
 ## Inspect your own design
 
 ```sh

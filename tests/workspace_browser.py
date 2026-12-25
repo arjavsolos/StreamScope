@@ -21,6 +21,56 @@ def check(page, url, clean, mixed):
     expect(report.locator("#next")).to_be_disabled()
     report.locator("#back").click()
     expect(report.locator("#marker")).to_contain_text("edge 8")
+    report.locator("#jumpWave").click()
+    viewport = report.locator("#viewport")
+    position = report.locator("#position")
+    edge = report.locator("#edge")
+    expect(edge).to_have_value("8")
+    report.locator("#mark").click()
+    viewport.press("ArrowRight")
+    expect(position).to_contain_text("A 8 · B 9 · Δ 1")
+    viewport.press("Shift+ArrowLeft")
+    expect(position).to_contain_text("A 7 · B 9 · Δ 2")
+    report.locator("#swap").click()
+    expect(position).to_contain_text("A 9 · B 7 · Δ -2")
+    edge.fill("11")
+    report.locator("#go").click()
+    expect(report.locator("#seek")).to_have_value("7")
+    edge.fill("10")
+    edge.press("Enter")
+    expect(report.locator("#right")).to_be_disabled()
+    report.locator("#plus").click()
+    report.locator("#plus").click()
+    expect(report.locator("#zoom")).to_contain_text("Edges 8–10")
+    expect(report.locator("#plus")).to_be_disabled()
+    report.locator("#minus").click()
+    expect(report.locator("#zoom")).to_contain_text("Edges 5–10")
+    report.locator("#picker summary").click()
+    search = report.locator("#search")
+    search.fill("M_AXIS.TDATA")
+    expect(report.locator("#pins label:visible")).to_have_count(1)
+    search.fill("nothing_found")
+    expect(report.locator("#empty")).to_be_visible()
+    report.locator("#alloff").click()
+    expect(report.locator("#grid tr")).to_have_count(2)
+    report.locator("#defaults").click()
+    expect(search).to_have_value("")
+    expect(report.locator("#grid tr")).to_have_count(6)
+    expect(report.locator("#grid th").nth(2)).to_have_text("TVALID · top.m_axis")
+    report.locator("#picker summary").click()
+    cell = report.locator("#grid tr").first.locator(".cursor")
+    if page.viewport_size["width"] < 600:
+        cell.tap()
+    else:
+        cell.click()
+    if not cell.evaluate("""cell => {
+        const box = cell.closest('#viewport').getBoundingClientRect();
+        const heading = cell.parentNode.firstChild.getBoundingClientRect();
+        const rect = cell.getBoundingClientRect();
+        return rect.left >= heading.right - 1 && rect.right <= box.right + 1;
+    }"""):
+        raise AssertionError("Cursor obscured by the signal column")
+
     for frame in page.frames:
         if frame.evaluate("document.documentElement.scrollWidth > innerWidth"):
             raise AssertionError("Workspace overflow")
@@ -56,7 +106,8 @@ $upscope""")
         try:
             browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
             for width in (1280, 375):
-                page = browser.new_page(viewport={"width": width, "height": 850})
+                page = browser.new_page(viewport={"width": width, "height": 850},
+                                        has_touch=width < 600, is_mobile=width < 600)
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 check(page, "http://" + http.host, clean, mixed)

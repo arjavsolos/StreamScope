@@ -23,10 +23,23 @@ tr.focus{background:#ffedcf}footer{color:#48616e;padding:18px 0}
 #overview{margin:16px 0}#status{margin:10px 0}
 @media(max-width:720px){#split{grid-template-columns:1fr}#events{max-height:132px}aside,article{padding:12px}}
 #wave{margin:15px 0}#seek{width:100%;accent-color:#007868}
-#pins{justify-content:start}#viewport{position:relative;overflow:auto;max-height:425px;background:#10283a;border-radius:9px}
+.tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:10px 0}
+#wave input:not([type=range], [type=checkbox]){max-width:100%;font:inherit;border:1px solid #aec0cc;padding:8px;border-radius:7px}
+#edge{width:8em}#seek{margin:6px 0;height:26px}
+#wave button{min-height:42px}#position{font:600 14px/1.6 monospace;overflow-wrap:anywhere}
+#picker{padding:10px 12px;background:#f0f5f7;border-radius:8px}
+#pins{max-height:230px;overflow:auto}
+#pins fieldset{min-width:0;border:0;border-top:1px solid #c4d5de;margin:6px 0;padding:4px}
+#pins legend{font-weight:650;overflow-wrap:anywhere}
+#pins label{display:inline-flex;align-items:center;padding:7px;gap:4px;cursor:pointer}
+#pins label[hidden]{display:none}
+#viewport:focus-visible{outline:3px solid #3188d6;outline-offset:2px}
+#grid .anchor.cursor{box-shadow:inset 0 -3px #63e4dc}
+@media(max-width:600px){#grid tr th{max-width:108px}#grid tr td{max-width:105px}#wave button{padding:8px 10px}}
+#viewport{position:relative;overflow:auto;max-height:425px;background:#10283a;border-radius:9px}
 #grid{color:#daedf4;border-collapse:separate;border-spacing:0}
 #grid th{position:sticky;left:0;max-width:190px;overflow:hidden;text-overflow:ellipsis;background:#17394e}
-#grid td{cursor:pointer;text-align:center;min-width:44px;max-width:160px;overflow:hidden;text-overflow:ellipsis;border:1px solid #29485b}
+#grid td{cursor:pointer;text-align:center;min-width:var(--step,44px);max-width:160px;overflow:hidden;text-overflow:ellipsis;border:1px solid #29485b}
 #grid td.high{border-top:3px solid #65efd2}#grid td.low{border-bottom:3px solid #65efd2}
 #grid .anchor{background:#225c75}#grid .cursor{background:#874518}
 #outside{color:#973f20}
@@ -65,14 +78,22 @@ body.embedded main{padding-top:6px}
 <article><small id="marker"></small><h2 id="detail"></h2><p id="hint"></p><div id="plot"></div><div style="overflow:auto"><table id="samples"></table></div></article></div>
 <article id="wave" hidden>
 <div class="row"><h2>Waveforms</h2><small id="extent"></small></div>
-<details><summary>Choose signals</summary><button id="alloff">Clear signals</button><div class="row" id="pins"></div></details>
-<div class="row"><span><button id="left" aria-label="Previous edge">←</button>
-<button id="right" aria-label="Next edge">→</button>
-<button id="plus">Zoom in</button> <button id="minus">Zoom out</button>
-<button id="mark">Set A here</button></span><b id="position"></b></div>
+<details id="picker"><summary>Choose signals · <span id="shown"></span></summary>
+<div class="tools"><input type="search" id="search" placeholder="Find interface or signal" aria-label="Find interface or signal">
+<button id="defaults">Interface defaults</button><button id="alloff">Clear signals</button></div>
+<div id="pins"></div><small id="empty" hidden>No matching signals</small></details>
+<div class="tools">
+<button id="plus">Zoom in</button><button id="minus">Zoom out</button>
+<small id="zoom"></small></div>
+<div class="tools">
+<button id="left" aria-label="Previous edge">←</button><button id="right" aria-label="Next edge">→</button>
+<label>B <input id="edge" type="number" step="1" required aria-label="Cursor B edge"></label>
+<button id="go">Go</button><button id="mark">Set A here</button><button id="swap">Swap A/B</button>
+</div>
+<b id="position" aria-live="polite"></b>
 <input type="range" id="seek" aria-label="Cursor B">
-<div id="viewport"><table id="grid"></table></div>
-<small>Click to move B. Shift-click to place A. Unknown bits appear as X or Z. Raw data includes masked lanes.</small>
+<div id="viewport" tabindex="0" role="region" aria-label="Waveform grid" aria-describedby="keys"><table id="grid"></table></div>
+<small id="keys">Tap a cell or use ← → in the grid to move B. Hold Shift to move A. Unknown bits appear as X or Z. Raw data includes masked lanes.</small>
 <div id="outside"></div></article>
 <div id="cards"></div>
 <details><summary>Performance across interfaces</summary>
@@ -138,23 +159,58 @@ for(const path of report.paths){
 function waveViewer(w){
  const end=w.start+w.rows.length-1;
  let cursor=w.start, anchor=w.start, span=12;
- const selected=new Set();
+ const selected=new Set(),groups=new Map();
+ const primary=new Set(["tvalid","tready","tdata","tlast"]);
  const inputs=w.signals.map(([port,key],i)=>{
    const label=node("label",""), input=node("input","");
    input.type="checkbox";
-   input.checked=selected.size<10&&["tvalid","tready","tdata","tlast"].includes(key);
+   input.checked=selected.size<10&&primary.has(key);
    if(input.checked)selected.add(i);
    input.onchange=()=>{if(input.checked)selected.add(i);else selected.delete(i);paint()};
-   label.append(input,document.createTextNode(port+"."+key));get("pins").append(label);return input;
+   if(!groups.has(port)){
+     const group=node("fieldset","");
+     group.append(node("legend",port));groups.set(port,group);get("pins").append(group);
+   }
+   label.append(input,document.createTextNode(key));
+   groups.get(port).append(label);
+   return input;
  });
+ get("search").oninput=()=>{
+   const query=get("search").value.trim().toLowerCase();
+   inputs.forEach((input,i)=>input.parentElement.hidden=!w.signals[i].join(".").toLowerCase().includes(query));
+   let visible=false;
+   for(const group of groups.values()){
+     group.hidden=!group.querySelector("label:not([hidden])");
+     if(!group.hidden)visible=true;
+   }
+   get("empty").hidden=visible;
+ };
+ get("defaults").onclick=()=>{
+   selected.clear();
+   const current=report.streams[get("port").value].name;
+   inputs.forEach((input,i)=>{
+     const [port,key]=w.signals[i];
+     input.checked=port===current&&primary.has(key);
+     if(input.checked)selected.add(i);
+   });
+   get("search").value="";get("search").oninput();paint();
+ };
  const val=b=>/[xz]/i.test(b)?b.toUpperCase():b.length===1?b:hex(BigInt("0b"+b));
  function paint(){
   const count=Math.min(span,w.rows.length);
   const start=Math.max(w.start,Math.min(cursor-Math.floor(count/2),end-count+1));
   const table=get("grid");table.replaceChildren();
+  table.style.setProperty("--step",Math.max(44,Math.min(100,624/span))+"px");
+  label("shown",selected.size+" of "+inputs.length);
+  label("zoom","Edges "+start+"–"+(start+count-1)+" · "+count+" sampled");
+  get("left").disabled=cursor===w.start;
+  get("right").disabled=cursor===end;
+  get("plus").disabled=span===3||w.rows.length<=3;
+  get("minus").disabled=span===96||count===w.rows.length;
+  get("edge").value=cursor;
   const samples=w.rows.slice(start-w.start,start-w.start+count);
   function line(name,values){
-   const row=table.insertRow();row.append(node("th",name));
+   const row=table.insertRow();const heading=node("th",name);heading.title=name;row.append(heading);
    values.forEach((v,j)=>{
     const cell=row.insertCell(),edge=start+j;
     cell.textContent=v;cell.title=name+" · edge "+edge+" · "+v;
@@ -169,14 +225,29 @@ function waveViewer(w){
   }
   line("Edge",samples.map((_,j)=>start+j));
   line("Reset",samples.map(r=>r[1]==null?"X":String(+r[1])));
-  for(const i of selected)line(w.signals[i].join("."),samples.map(r=>val(r[i+2])));
+  for(const i of selected){
+    const [port,key]=w.signals[i];
+    line(key.toUpperCase()+" · "+port,samples.map(r=>val(r[i+2])));
+  }
   get("seek").value=cursor;
   const tick=w.rows[cursor-w.start][0];
   label("position","A "+anchor+" · B "+cursor+" · Δ "+(cursor-anchor)+" cycles · B tick "+tick);
   const cell=table.rows[0].querySelector(".cursor"), box=get("viewport");
-  box.scrollLeft=cell.offsetLeft-box.clientWidth/2;
+  const frozen=table.rows[0].cells[0].offsetWidth;
+  box.scrollLeft=cell.offsetLeft+cell.offsetWidth/2-(box.clientWidth+frozen)/2;
  }
  const move=edge=>{cursor=Math.max(w.start,Math.min(end,edge));paint()};
+ get("edge").min=w.start;get("edge").max=end;
+ get("go").onclick=()=>{if(get("edge").reportValidity())move(get("edge").valueAsNumber)};
+ get("edge").onkeydown=e=>{if(e.key==="Enter")get("go").click()};
+ get("swap").onclick=()=>{[anchor,cursor]=[cursor,anchor];paint()};
+ get("viewport").onkeydown=e=>{
+   if(e.altKey||e.ctrlKey||e.metaKey||!["ArrowLeft","ArrowRight"].includes(e.key))return;
+   e.preventDefault();
+   const delta=e.key==="ArrowLeft"?-1:1;
+   if(e.shiftKey){anchor=Math.max(w.start,Math.min(end,anchor+delta));paint()}
+   else move(cursor+delta);
+ };
  get("seek").min=w.start;get("seek").max=end;
  get("seek").oninput=e=>move(Number(e.target.value));
  get("left").onclick=()=>move(cursor-1);get("right").onclick=()=>move(cursor+1);
@@ -194,7 +265,7 @@ function waveViewer(w){
    label("outside","");
    const port=report.streams[get("port").value].name;
    w.signals.forEach(([name,key],i)=>{
-    if(name===port&&["tvalid","tready","tdata","tlast"].includes(key)){
+    if(name===port&&primary.has(key)){
       selected.add(i);inputs[i].checked=true;
     }
    });
