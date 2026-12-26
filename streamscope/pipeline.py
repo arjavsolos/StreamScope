@@ -76,16 +76,29 @@ def compare(db, source, sink, budget):
     return result
 
 
+def link_verdict(link):
+    if not link["issue"]:
+        return "PASS"
+    reason = link["issue"]["reason"]
+    return "INCONCLUSIVE" if reason.startswith(("Interrupted by", "unmatched input")) else "FAIL"
+
+
+def localize(links):
+    """Prioritize confirmed failures, then earliest beat and upstream link."""
+    candidates = [(link_verdict(link) != "FAIL", link["matched"], i)
+                  for i, link in enumerate(links) if link["issue"]]
+    if not candidates:
+        return None
+    _, matched, index = min(candidates)
+    link = links[index]
+    return dict(index=index, source=link["source"], sink=link["sink"],
+                beat=matched+1, verdict=link_verdict(link), reason=link["issue"]["reason"])
+
+
 def outcome(links, findings):
-    incomplete = failed = False
-    for link in links:
-        if link["issue"]:
-            reason = link["issue"]["reason"]
-            if reason.startswith(("Interrupted by", "unmatched input")):
-                incomplete = True
-            else:
-                failed = True
-    return classify({k:n for group in findings.values() for k,n in group.items()}, incomplete, failed)
+    states = {link_verdict(link) for link in links}
+    return classify({k:n for group in findings.values() for k,n in group.items()},
+                    "INCONCLUSIVE" in states, "FAIL" in states)
 
 
 def render(db, links, findings, args):
@@ -103,7 +116,7 @@ def render(db, links, findings, args):
                 "FROM beats WHERE stream=? AND beat BETWEEN ? AND ? ORDER BY beat",
                 (name, center-2, center+2))
             context[side] = [evidence(row) for row in cursor]
-        panels.append(dict(link, context=context))
+        panels.append(dict(link, context=context, verdict=link_verdict(link)))
 
     def safe(value):
         if isinstance(value, dict):
@@ -112,7 +125,7 @@ def render(db, links, findings, args):
             return [safe(item) for item in value]
         return str(value) if isinstance(value, int) and abs(value) >= 2**53 else value
 
-    report = dict(verdict=outcome(links, findings), links=panels, findings=findings, strict=args.strict, budget=args.max_latency)
+    report = dict(focus=localize(links), verdict=outcome(links, findings), links=panels, findings=findings, strict=args.strict, budget=args.max_latency)
     data = json.dumps(safe(report)).replace("<", r"\u003c")
     template = Path(__file__).with_name("pipeline.html").read_text(encoding="utf-8")
     with args.html.open("x", encoding="utf-8") as output:
@@ -156,10 +169,11 @@ def run(args):
         links = [compare(db, a, b, args.max_latency) for a, b in zip(names, names[1:])]
         if args.html:
             render(db, links, findings, args)
-    first = next((link for link in links if link["issue"]), None)
+    focus = localize(links)
+    first = links[focus["index"]] if focus else None
     passed = first is None and not findings
     if args.json:
-        print(json.dumps(dict(links=links, passed=passed, findings=findings, verdict=outcome(links, findings))))
+        print(json.dumps(dict(focus=focus, links=links, passed=passed, findings=findings, verdict=outcome(links, findings))))
     else:
         print(outcome(links, findings))
         for link in links:
@@ -167,7 +181,7 @@ def run(args):
                   link["max_latency"], "cycles")
             if link["issue"]:
                 issue = link["issue"]
-                print("  First failing link" if link is first else "  Also failed", issue["reason"])
+                print("  Inspect first" if link is first else "  Also observed", link_verdict(link), issue["reason"])
                 print("   ", issue["hint"])
                 for side in ("expected", "actual"):
                     row = issue[side]

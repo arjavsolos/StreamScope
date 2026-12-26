@@ -32,12 +32,16 @@ function add(parent,tag,text,cls){
  if(cls)el.className=cls;
  parent.append(el);return el;
 }
-const first=links.findIndex(l=>l.issue);
+const first=report.focus?.index??-1;
 get('#status').textContent=report.verdict;
 get('#scope').textContent=(strict?'Interface checks included':'Accepted transfers only')+
  (budget===null?'':' · Limit '+budget+' cycles per link')+' · Select a link to inspect transfers.';
 for(const [name,counts] of Object.entries(findings)){
  add(get('#alerts'),'p',name+' · '+Object.entries(counts).map(([k,v])=>k+' × '+v).join(', '),'warn');
+}
+if(report.focus){
+ const f=report.focus;
+ add(get('#alerts'),'p','Inspect first · '+f.source+' → '+f.sink+' · beat '+f.beat+' · '+f.reason,'hint');
 }
 const nav=get('nav'), panel=get('article');
 function show(i){
@@ -48,7 +52,7 @@ function show(i){
  if(issue){
   add(panel,'p',issue.reason+(issue.changed?.length?' · '+issue.changed.join(', ').toUpperCase():''),'warn');
   add(panel,'p',issue.hint,'hint');
-  add(panel,'p','Highlighted rows mark the first divergence. Tick is the simulator timestamp.');
+  add(panel,'p','Highlighted rows mark the first comparison issue on this link. Tick is the simulator timestamp.');
  }else add(panel,'p','All recorded transfers matched. Showing the final accepted beats.');
  for(const side of ['expected','actual']){
   const name=side==='expected'?source:sink;
@@ -67,7 +71,7 @@ function show(i){
 }
 links.forEach((l,i)=>{
  const b=add(nav,'button',null,l.issue?'bad':'');
- add(b,'small','LINK '+(i+1)+' · '+(l.issue?(i===first?'FIRST FAILURE':'FAILED'):'MATCHED'));
+ add(b,'small','LINK '+(i+1)+' · '+(l.issue?l.verdict:'MATCHED'));
  add(b,'b',l.source+' → '+l.sink);
  add(b,'span',l.matched+' matched · peak '+(l.max_latency??'—')+' cycles');
  b.onclick=()=>show(i);

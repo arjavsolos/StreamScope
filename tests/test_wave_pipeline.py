@@ -36,6 +36,20 @@ class Pipeline(unittest.TestCase):
             self.assertEqual(result["links"][0]["matched"], 4)
             return result["links"][1]["issue"]
 
+    def test_localization(self):
+        from streamscope.pipeline import localize
+        def link(a, b, matched, reason):
+            return dict(source=a, sink=b, matched=matched, issue=dict(reason=reason))
+        links = [link("a", "b", 0, "Interrupted by reset at edge 2"),
+                 link("b", "c", 8, "changed beat or alignment loss"),
+                 link("c", "d", 2, "possible dropped beat")]
+        self.assertEqual(localize(links)["index"], 2)
+        self.assertEqual(localize(links)["beat"], 3)
+        links[1]["matched"] = 2
+        self.assertEqual(localize(links)["index"], 1)
+        self.assertEqual(localize(links[:1])["verdict"], "INCONCLUSIVE")
+        self.assertIsNone(localize([dict(issue=None)]))
+
     def test_alignment(self):
         self.assertIsNone(self.check_path("1234", "--max-latency", "1"))
         for data, reason in [("134", "possible dropped beat"), ("12234", "possible duplicate"),
@@ -64,6 +78,8 @@ class Pipeline(unittest.TestCase):
             self.check_path("123", "--html", str(target))
             text = target.read_text(encoding="utf-8")
             data = json.loads(text.split("const report=", 1)[1].split(";\n", 1)[0])
+            self.assertEqual(data["focus"]["index"], 1)
+            self.assertEqual(data["focus"]["verdict"], "INCONCLUSIVE")
             link = data["links"][1]
             self.assertIsNone(link["issue"]["actual"])
             self.assertEqual(link["context"]["expected"][-1]["beat"], 4)
