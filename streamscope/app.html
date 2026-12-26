@@ -44,6 +44,12 @@ iframe{display:block;width:100%;height:calc(100dvh - 210px);min-height:520px;bor
  header span{display:none}#reset{margin-left:auto}
  #download{margin-left:0}#range{order:3}
 }
+#path{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0;max-width:100%}
+#path li{display:flex;align-items:center;background:#e8f2f5;border-radius:7px;max-width:100%;padding-left:9px}
+#path span{min-width:0;margin-right:6px}
+#path button{padding:6px 9px;background:transparent;border:0;font-size:17px}
+#path button:hover{background:#cce6e4}
+#path:empty{display:none}
 </style>
 <header><svg style="margin:0" width="38" height="28" viewBox="0 0 38 28"><path d="M0 20H8V6H18V20H28V6H38" fill="none" stroke="#68dbc6" stroke-width="4"/></svg><strong>StreamScope</strong><span>● Local workspace</span><button hidden id="reset">New capture</button></header>
 <div id="status" role="status"></div>
@@ -69,7 +75,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 210px);min-height:520px;bor
 </section></div>
 </main>
 <section hidden id="workspace">
-<div id="bar" class="row"><select aria-label="Pipeline stage" id="stage"></select><button id="add">Add stage</button><span id="path"></span><button id="clear">Clear</button><button class="primary" id="compare">Compare path</button></div>
+<div id="bar" class="row"><select aria-label="Pipeline stage" id="stage"></select><button id="add">Add stage</button><ol id="path" aria-label="Comparison order"></ol><button id="clear">Clear</button><button class="primary" id="compare">Compare path</button></div>
 <nav id="tabs"><span id="range">Start edge <input id="start" type="number" min="1" value="1" style="width:100px"> <button id="load">Load window</button></span><a id="download" download>Save report</a></nav>
 <iframe title="Analysis report" sandbox="allow-scripts" id="frame"></iframe></section>
 <script>
@@ -92,7 +98,33 @@ function edit(){
  path();
 }
 function path(){
- $('path').textContent=stages.join(' → ');
+ const path=$('path');
+ path.replaceChildren();
+ stages.forEach((name,i)=>{
+  const item=document.createElement('li'),label=document.createElement('span');
+  label.textContent=(i+1)+' · '+name;
+  item.append(label);
+  for(const [symbol,action,delta] of [['←','Move earlier',-1],['→','Move later',1],['×','Remove',0]]){
+   const button=document.createElement('button');
+   button.textContent=symbol;
+   button.setAttribute('aria-label',action+' '+name);
+   button.disabled=busy||i+delta<0||i+delta>=stages.length;
+   button.onclick=()=>{
+    const [stage]=stages.splice(i,1);
+    if(delta)stages.splice(i+delta,0,stage);
+    edit();
+    const target=path.children[Math.min(i+delta,stages.length-1)];
+    (target?.querySelector('button:not(:disabled)')||$('stage')).focus();
+   };
+   item.append(button);
+  }
+  path.append(item);
+ });
+ $('stage').disabled=busy;
+ for(const option of $('stage').options)option.disabled=stages.includes(option.value);
+ if(!$('stage').value||$('stage').selectedOptions[0]?.disabled)$('stage').value=Array.from($('stage').options).find(o=>!o.disabled)?.value||'';
+ $('add').disabled=busy||!$('stage').value;
+ $('clear').disabled=busy||!stages.length;
  $('compare').disabled=busy||stages.length<2;
 }
 function show(data,tab){
@@ -109,11 +141,11 @@ async function analyze(file){
  $('status').textContent='Choose an uncompressed .vcd file up to 100 MiB.';return}
  busy=true;path();$('pick').disabled=$('demo').disabled=$('example').disabled=true;delete $('status').dataset.state;$('status').textContent='Analyzing locally…';
  try{
- const options=example?{demo:'pipeline',stages:current?stages:undefined}:file?{memory:$('mode').value==='memory',bus:$('bus').value.trim(),reset_n:$('reset_n').value.trim(),readback:$('readback').checked,clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,start:Number($('start').value),stages}:{demo:true};
+ const options=example?{demo:'pipeline',stages:current?stages:undefined}:file?{memory:$('mode').value==='memory',bus:$('bus').value.trim(),reset_n:$('reset_n').value.trim(),readback:$('readback').checked,clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,start:Number($('start').value),stages:stages.length>1?stages:[]}:{demo:true};
  const response=await fetch('/',{method:'POST',body:example?'':file||'',headers:{'X-Session':'TOKEN_HERE','X-Options':encodeURIComponent(JSON.stringify(options))}});
  const data=await response.json();
  if(!response.ok)throw Error(data.error);
- current=data;source=file;stages=data.stages||[];
+ current=data;source=file;if(example)stages=data.stages||[];
  $('home').hidden=true;$('workspace').hidden=false;$('reset').hidden=false;
  summary(data);
  $('stage').replaceChildren(...data.ports.map(n=>new Option(n,n)));
