@@ -12,7 +12,7 @@ from urllib.parse import unquote
 
 from . import transactions
 from .analyze import analyze
-from .examples import demo, write_vcd
+from .examples import demo, write_vcd, write_pipeline_demo, PIPELINE_STAGES
 from .report import render
 from .verdict import classify
 
@@ -92,7 +92,7 @@ def inspect_wave(root, wave, options):
     states = (result["verdict"], pipeline_verdict)
     overall = next(state for state in ("FAIL", "INCONCLUSIVE", "PASS") if state in states)
     return dict(verdict=overall, interface_verdict=result["verdict"], pipeline_verdict=pipeline_verdict,
-                reports=reports, ports=[p["name"] for p in ports], total=total,
+                reports=reports, stages=stages, ports=[p["name"] for p in ports], total=total,
                 edges=result["edges"], findings=sum(sum(p["counts"].values()) for p in ports))
 
 
@@ -132,7 +132,10 @@ class Handler(BaseHTTPRequestHandler):
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 wave = root/"input.vcd"
-                if options.get("demo"):
+                if options.get("demo") == "pipeline":
+                    write_pipeline_demo(wave)
+                    options.setdefault("stages", PIPELINE_STAGES)
+                elif options.get("demo"):
                     write_vcd(wave, demo())
                 else:
                     with wave.open("wb") as output:

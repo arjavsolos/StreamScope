@@ -43,3 +43,28 @@ def inject(trials, clean=False, seed=413):
         kind = -1 if clean else (i//4)%4
         yield (1,int(kind!=0),1,last ^ int(kind==1),lane if kind!=2 else 15,
                word ^ bit if kind==3 else word)
+
+
+PIPELINE_STAGES = ["top.source", "top.buffer", "top.output"]
+
+
+def write_pipeline_demo(path):
+    """Three individually legal streams, one altered byte at the final stage."""
+    with path.open("x", encoding="ascii") as file:
+        file.write("$timescale 1 ns $end\n$scope module top $end\n")
+        file.write("$var wire 1 ! clk $end\n$var wire 1 R reset_n $end\n")
+        for i, stage in enumerate(PIPELINE_STAGES):
+            name = stage.split(".")[-1]
+            for key, width in (("valid", 1), ("ready", 1), ("data", 32), ("last", 1)):
+                file.write(f"$var wire {width} {key}{i} {name}_t{key} $end\n")
+        file.write("$upscope $end\n$enddefinitions $end\n")
+        for cycle in range(16):
+            file.write(f"#{cycle*10} 0! {int(cycle>0)}R\n")
+            for i in range(3):
+                beat = cycle - 2*i
+                valid = 1 <= beat <= 8
+                word = 0x12340000 + beat if valid else 0
+                if i == 2 and beat == 5:
+                    word ^= 0x100
+                file.write(f"{int(valid)}valid{i} 1ready{i} b{word:b} data{i} {int(beat==8)}last{i}\n")
+            file.write(f"#{cycle*10+5} 1!\n")

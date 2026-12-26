@@ -54,7 +54,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 210px);min-height:520px;bor
 <div id="drop"><svg width="100" height="50" viewBox="0 0 100 50"><path stroke="#008577" stroke-width="3" fill="none" d="M0 14H20V3H55V14H80V3H100M0 42H34V30H64V42H90V30H100"/></svg>
 <h2>Drop a VCD waveform here</h2>
 <p>Uncompressed VCD up to 100 MiB · Use the CLI for larger or FST files</p>
-<input type="file" id="file" accept=".vcd" hidden><div class="row"><button class="primary" id="pick">Choose VCD</button> <button id="demo">Try fault demo</button></div></div>
+<input type="file" id="file" accept=".vcd" hidden><div class="row"><button class="primary" id="pick">Choose VCD</button> <button id="demo">Try fault demo</button><button id="example">Try pipeline demo</button></div></div>
 <section id="settings"><h2>Capture settings</h2>
 <label>Analysis <select id="mode"><option value="stream">AXI4-Stream</option><option value="memory">AXI4 memory</option></select></label>
 <div id="mem" hidden>
@@ -76,7 +76,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 210px);min-height:520px;bor
 const $=id=>document.getElementById(id);
 let source, stages=[], busy=false, url, current;
 function summary(data){
- $('status').textContent=data.reports.Memory?source.name+' · '+data.total+' completed bursts · '+data.findings+' findings recorded':[source?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers'+(data.total>50000?' (table shows first 50,000)':'')].join(' · ');
+ $('status').textContent=data.reports.Memory?source.name+' · '+data.total+' completed bursts · '+data.findings+' findings recorded':[source==='pipeline'?'Pipeline demo':source?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers'+(data.total>50000?' (table shows first 50,000)':'')].join(' · ');
  $('status').dataset.state=data.verdict;
  $('status').textContent=data.verdict+' · '+(data.pipeline_verdict?'Path '+data.pipeline_verdict+' · Interfaces '+data.interface_verdict+' · ':'')+$('status').textContent;
 }
@@ -104,25 +104,26 @@ function show(data,tab){
 }
 async function analyze(file){
  if(busy)return;
- if(file&&(!/\.vcd$/i.test(file.name)||file.size>104857600)){
+ const example=file==='pipeline';
+ if(!example&&file&&(!/\.vcd$/i.test(file.name)||file.size>104857600)){
  $('status').textContent='Choose an uncompressed .vcd file up to 100 MiB.';return}
- busy=true;path();$('pick').disabled=$('demo').disabled=true;delete $('status').dataset.state;$('status').textContent='Analyzing locally…';
+ busy=true;path();$('pick').disabled=$('demo').disabled=$('example').disabled=true;delete $('status').dataset.state;$('status').textContent='Analyzing locally…';
  try{
- const options=file?{memory:$('mode').value==='memory',bus:$('bus').value.trim(),reset_n:$('reset_n').value.trim(),readback:$('readback').checked,clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,start:Number($('start').value),stages}:{demo:true};
- const response=await fetch('/',{method:'POST',body:file||'',headers:{'X-Session':'TOKEN_HERE','X-Options':encodeURIComponent(JSON.stringify(options))}});
+ const options=example?{demo:'pipeline',stages:current?stages:undefined}:file?{memory:$('mode').value==='memory',bus:$('bus').value.trim(),reset_n:$('reset_n').value.trim(),readback:$('readback').checked,clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,start:Number($('start').value),stages}:{demo:true};
+ const response=await fetch('/',{method:'POST',body:example?'':file||'',headers:{'X-Session':'TOKEN_HERE','X-Options':encodeURIComponent(JSON.stringify(options))}});
  const data=await response.json();
  if(!response.ok)throw Error(data.error);
- current=data;source=file;
+ current=data;source=file;stages=data.stages||[];
  $('home').hidden=true;$('workspace').hidden=false;$('reset').hidden=false;
  summary(data);
  $('stage').replaceChildren(...data.ports.map(n=>new Option(n,n)));
  $('bar').style.display=data.ports.length>1?'flex':'none';
- $('tabs').replaceChildren($('range'),$('download'));$('range').hidden=!file||!!data.reports.Memory;
+ $('tabs').replaceChildren($('range'),$('download'));$('range').hidden=!file||example||!!data.reports.Memory;
  for(const name of Object.keys(data.reports)){
  const b=document.createElement('button');b.textContent=name;b.onclick=()=>show(data,name);$('download').before(b)}
  show(data,data.reports.Memory?'Memory':data.reports.Pipeline?'Pipeline':'Diagnostics');
  }catch(e){$('status').textContent=e.message}
- finally{busy=false;$('pick').disabled=$('demo').disabled=false;path();$('file').value=''}
+ finally{busy=false;$('pick').disabled=$('demo').disabled=$('example').disabled=false;path();$('file').value=''}
 }
 $('add').onclick=()=>{if(!busy&&!stages.includes($('stage').value)){stages.push($('stage').value);edit()}};
 $('clear').onclick=()=>{if(!busy){stages=[];edit()}};
@@ -130,8 +131,9 @@ $('load').onclick=()=>analyze(source);
 $('compare').onclick=()=>analyze(source);
 $('pick').onclick=()=>$('file').click();
 $('file').onchange=e=>{if(e.target.files.length)analyze(e.target.files[0])};
+$('example').onclick=()=>analyze('pipeline');
 $('demo').onclick=()=>analyze(null);
-$('mode').onchange=()=>{const m=$('mode').value==='memory';$('mem').hidden=!m;$('axis').hidden=m;$('demo').hidden=m};
+$('mode').onchange=()=>{const m=$('mode').value==='memory';$('mem').hidden=!m;$('axis').hidden=m;$('demo').hidden=$('example').hidden=m};
 $('mode').onchange();
 $('reset').onclick=()=>location.reload();
 $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')};

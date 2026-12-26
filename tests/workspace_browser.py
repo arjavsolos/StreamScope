@@ -81,6 +81,13 @@ def check(page, url, clean, mixed):
             raise AssertionError("Workspace overflow")
 
     page.locator("#reset").click()
+    page.locator("#example").click()
+    expect(report.locator("#status")).to_have_text("FAIL")
+    expect(page.locator("#status")).to_contain_text("Path FAIL · Interfaces PASS")
+    expect(report.locator("#alerts")).to_contain_text("top.buffer → top.output · beat 5")
+    expect(report.locator("nav button").nth(1)).to_have_attribute("aria-pressed", "true")
+    expect(report.locator("article table").first).to_contain_text("0x01")
+    page.locator("#reset").click()
     page.set_input_files("#file", clean)
     expect(report.locator("#detail")).to_contain_text("No findings")
     expect(report.locator("#review")).to_be_hidden()
