@@ -4,17 +4,7 @@ from hashlib import sha256
 from .verdict import classify, verdict
 from collections import Counter, deque
 from .waveform import waveform
-from .diagnosis import explain
-
-HINTS = {
-    "qualifier": "Clear TSTRB on every byte lane where TKEEP is low.",
-    "withdrawn": "Inspect pause, flush and VALID-clear logic on the source.",
-    "payload": "Check the source read pointer and payload register enable during backpressure.",
-    "control": "Check that packet counters and sidebands advance with the held beat.",
-    "unknown": "Check reset, uninitialized drivers and waveform dump coverage.",
-    "stall": "Inspect downstream capacity and READY generation. A long stall is legal.",
-    "packet": "Check the expected packet size and the accepted-beat counter driving LAST.",
-}
+from .diagnosis import explain, explain_stream
 
 
 def value(bits):
@@ -63,15 +53,13 @@ class Monitor:
         self.run = self.length = 0
         self.held = None
 
-    def emit(self, kind, detail, row):
+    def emit(self, kind, detail, row, changed=()):
         self.totals[kind] += 1
         if len(self.events) < self.limit:
-            event = dict(kind=kind, detail=detail, hint=HINTS[kind],
+            diagnosis = explain_stream(kind, row, self.run, changed)
+            hint = " ".join(diagnosis[k] for k in ("evidence", "rule", "check") if diagnosis[k])
+            event = dict(kind=kind, detail=detail, hint=hint, diagnosis=diagnosis,
                          time=row["time"], edge=row["edge"], window=[*self.history, row])
-            if kind in ("withdrawn", "payload", "control"):
-                start = row["edge"] - self.run
-                event["hint"] = (f"Backpressure began at edge {start}. "
-                                 f"The source must hold the offer until acceptance. {HINTS[kind]}")
             self.events.append(event)
             self.pending.append(event)
 
@@ -109,7 +97,7 @@ class Monitor:
             else:
                 changed = [k for k in self.controls if f[k]!=old[k]]
                 if changed:
-                    self.emit("control", ", ".join(f"{k.upper()} {old[k]} → {f[k]}" for k in changed), row)
+                    self.emit("control", ", ".join(f"{k.upper()} {old[k]} → {f[k]}" for k in changed), row, changed)
                 common = old["tkeep"] & old["tstrb"]
                 # The RTL tap checks lanes enabled on the original offer.
                 current = f["tdata"]

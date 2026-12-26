@@ -64,6 +64,45 @@ class Analysis(unittest.TestCase):
         self.assertEqual(event["edge"], 3)
         self.assertIn("Backpressure began at edge 1.", event["hint"])
 
+    def test_stall_evidence_and_acceptance(self):
+        port = self.run_trace([""]*7 + ["b10 c", "1b 1e"])
+        data, last = [e["diagnosis"] for e in port["events"] if e["kind"] != "stall"]
+        self.assertIn("edge 1.", data["evidence"])
+        self.assertIn("No transfer", data["evidence"])
+        self.assertIn("FIFO read pointer", data["check"])
+        self.assertIn("edge 9.", last["evidence"])
+        self.assertIn("accepted", last["evidence"])
+        self.assertIn("TLAST generator", last["check"])
+        self.assertEqual(last["category"], "Protocol violation")
+
+    def test_control_diagnosis_uses_changed_fields(self):
+        event = self.run_trace(["", "b11 d 1e 1b"])["events"][0]
+        self.assertIn("TLAST generator", event["diagnosis"]["check"])
+        self.assertIn("byte mask", event["diagnosis"]["check"])
+        withdrawn = self.run_trace(["", "0a 1b"])["events"][0]["diagnosis"]
+        self.assertIn("before the beat was accepted", withdrawn["evidence"])
+        self.assertIn("VALID clear", withdrawn["check"])
+
+    def test_thresholds_and_unknowns_are_distinct(self):
+        cases = [
+            (["", ""], dict(stall_limit=2), "Configured stall limit"),
+            (["1b 1e"], dict(packet_size=2), "Configured packet length"),
+            (["xa"], {}, "Incomplete evidence"),
+        ]
+        for rows, options, category in cases:
+            with self.subTest(category=category):
+                event = self.run_trace(rows, **options)["events"][0]
+                self.assertEqual(event["diagnosis"]["category"], category)
+                self.assertEqual(event["diagnosis"]["evidence"], "")
+                self.assertIn(event["diagnosis"]["rule"], event["hint"])
+
+    def test_reserved_qualifier_explanation(self):
+        header = HEADER.replace("$upscope", "$var wire 2 f m_axis_tstrb $end $upscope")
+        self.path.write_text(header + START + "b10 f 1b #5 1!")
+        event = analyze(self.path)["streams"][0]["events"][0]
+        self.assertEqual(event["kind"], "qualifier")
+        self.assertIn("TKEEP low", event["diagnosis"]["rule"])
+
     def test_mask_diagnosis(self):
         from streamscope.diagnosis import explain
         for prefix in ("", "t"):

@@ -41,6 +41,14 @@ opens the earliest saved failure across all interfaces. **Previous** and
 interfaces and clear the event type filter. The list covers saved events
 only. Check the selected interface's count for omitted findings.
 
+Each saved stream event includes a `diagnosis` with `category`, `evidence`,
+`rule` and `check`. The existing `hint` combines the explanation for CLI users.
+For a stalled offer, the report identifies the first stalled edge and
+whether the changed beat transferred. Suggestions under **Where to look in
+RTL** are investigation steps. A waveform cannot establish the responsible
+line of RTL. Stall and packet limits are configured checks, and unknown
+samples indicate incomplete evidence. These labels leave verdicts unchanged.
+
 Choose **Waveforms** to inspect sampled pins. The detailed event plot
 shows the event neighborhood even when the raw waveform window is elsewhere.
 The same navigation works in a saved Diagnostics report.

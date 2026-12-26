@@ -45,3 +45,50 @@ def explain(issue):
                 return (f"T{field.upper()} differs. Expected {display(a.get(key))}, "
                         f"observed {display(b.get(key))}. {hint}")
     return "Review the source and output handshakes around the first failing edge."
+
+
+def explain_stream(kind, row, stalled, changed=()):
+    """Keep sampled handshake evidence separate from possible RTL causes."""
+    edge = row["edge"]
+    if kind in ("withdrawn", "payload", "control"):
+        evidence = f"Backpressure began at edge {edge-stalled}. "
+        if kind == "withdrawn":
+            evidence += f"VALID fell at edge {edge} before the beat was accepted."
+            rule = "Once the source asserts VALID, it must keep VALID high until a handshake."
+            check = "Inspect the source VALID clear condition and any flush or pause input during the stall."
+        else:
+            if row["tready"]:
+                evidence += f"VALID and READY were both high at edge {edge}. The changed beat was accepted."
+            else:
+                evidence += f"READY was still low at edge {edge}. No transfer occurred."
+            if kind == "payload":
+                rule = "Enabled data bytes must stay stable through the accepting edge."
+                check = ("Check the source payload register enable and FIFO read pointer. "
+                         "Look for an overwrite while VALID was high and READY was low.")
+            else:
+                rule = "Sideband signals must remain paired with the pending beat through acceptance."
+                checks = []
+                if "tlast" in changed:
+                    checks.append("Check whether the packet counter or TLAST generator advanced during the stall.")
+                if {"tkeep", "tstrb"}.intersection(changed):
+                    checks.append("Compare the byte mask register enable with the data register enable.")
+                if set(changed).difference(("tlast", "tkeep", "tstrb")) or not checks:
+                    checks.append("Inspect the sideband registers and source selection logic during the stall.")
+                check = " ".join(checks)
+        return dict(category="Protocol violation", evidence=evidence, rule=rule, check=check)
+
+    category, rule, check = {
+        "qualifier": ("Protocol violation",
+                      "A lane with TKEEP low cannot have TSTRB high.",
+                      "Check the final byte mask and how TSTRB is generated for partial beats."),
+        "stall": ("Configured stall limit",
+                  "Backpressure is legal. The observed wait reached the configured limit.",
+                  "Check downstream FIFO capacity and the conditions that drive READY low."),
+        "packet": ("Configured packet length",
+                   "The accepted beat disagrees with the configured packet length. AXI streams can have variable lengths.",
+                   "Verify the expected length, then check the accepted-beat counter driving TLAST."),
+        "unknown": ("Incomplete evidence",
+                    "An unknown sample interrupted checking. This alone cannot establish a protocol violation.",
+                    "Check reset, waveform visibility and uninitialized drivers at this edge.")
+    }[kind]
+    return dict(category=category, evidence="", rule=rule, check=check)

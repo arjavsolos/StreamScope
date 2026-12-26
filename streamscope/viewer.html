@@ -66,6 +66,11 @@ body.embedded header{background:transparent;color:#526879;padding:10px 0 0;font-
 body.embedded header strong{display:none}
 body.embedded main{padding-top:6px}
 @media(max-width:720px){#split article{grid-row:1}#split{grid-template-columns:minmax(0,1fr)}}
+#diagnosis{margin:12px 0;overflow-wrap:anywhere}
+#diagnosis p{margin:3px 0 12px}
+#diagnosis b{font-size:14px;color:#17394e}
+#diagnosis #evidence:empty{display:none}
+#diagnosis #hint{margin-bottom:14px}
 </style>
 <header><nav><strong>StreamScope / Analyze</strong><span id="clock"></span></nav></header>
 <main><div class="row"><h1>Stream diagnostics</h1><select id="port" aria-label="Interface"></select></div>
@@ -75,7 +80,10 @@ body.embedded main{padding-top:6px}
 <button id="jumpWave">Waveforms ↓</button></div>
 <div id="split"><aside><div class="row"><b>Events</b><select id="filter" aria-label="Event type"></select></div>
 <p id="status"></p><div id="events"></div></aside>
-<article><small id="marker"></small><h2 id="detail"></h2><p id="hint"></p><div id="plot"></div><div style="overflow:auto"><table id="samples"></table></div></article></div>
+<article><small id="marker"></small><h2 id="detail"></h2><section id="diagnosis" hidden>
+<p id="evidence"></p><b id="category"></b><p id="rule"></p>
+<div id="hint"><b>Where to look in RTL</b><div id="check"></div></div>
+</section><div id="plot"></div><div style="overflow:auto"><table id="samples"></table></div></article></div>
 <article id="wave" hidden>
 <div class="row"><h2>Waveforms</h2><small id="extent"></small></div>
 <details id="picker"><summary>Choose signals · <span id="shown"></span></summary>
@@ -305,7 +313,14 @@ function focusEvent(e,button){
   if(jump)jump(e);
   for(const b of get("events").children)b.setAttribute("aria-current",b===button);
   label("marker",titles[e.kind]+" · edge "+e.edge+" · tick "+e.time);
-  label("detail",e.detail);label("hint",e.hint);
+  label("detail",e.detail);
+  get("diagnosis").hidden=!e.diagnosis;
+  if(e.diagnosis){
+    for(const key of ["category","evidence","rule","check"])label(key,e.diagnosis[key]);
+  }else if(e.hint){
+    get("diagnosis").hidden=false;
+    label("check",e.hint);
+  }
   const table=get("samples");table.replaceChildren();
   const head=table.insertRow();
   const keys=Object.keys(e.window[0]).filter(k=>k.startsWith("t"));
@@ -358,7 +373,8 @@ function refresh(preferred){
   const events=p.events.filter(e=>!type||e.kind===type);
   const total=type?p.counts[type]||0:Object.values(p.counts).reduce((a,b)=>a+b,0);
   label("status",p.verdict+" · "+events.length+" of "+total+" saved"+(p.pending?" · pending beat":""));
-  for(const id of ["events","marker","plot","samples","hint","detail"])get(id).replaceChildren();
+  get("diagnosis").hidden=true;
+  for(const id of ["events","marker","plot","samples","category","evidence","rule","check","detail"])get(id).replaceChildren();
   events.forEach(e=>{
     const b=node("button","#"+e.edge+" · "+titles[e.kind]);
     b.onclick=()=>focusEvent(e,b);get("events").append(b);
