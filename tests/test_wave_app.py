@@ -26,6 +26,10 @@ $var wire 32 z out_tdata $end
             data = inspect_wave(root, wave, dict(stages=["top.m_axis", "top.out"]))
             self.assertEqual(data["interface_verdict"], "PASS")
             self.assertEqual(data["pipeline_verdict"], "FAIL")
+            panel = data["reports"]["Pipeline"]
+            report = json.loads(panel.split("const report=", 1)[1].split(";\n", 1)[0])
+            self.assertEqual(report["links"][0]["issue"]["bytes"],
+                             [dict(lane=0, expected=10, actual=11)])
             self.assertEqual(data["verdict"], "FAIL")
 
     def test_local_session(self):

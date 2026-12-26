@@ -36,6 +36,15 @@ class Pipeline(unittest.TestCase):
             self.assertEqual(result["links"][0]["matched"], 4)
             return result["links"][1]["issue"]
 
+    def test_wide_lane_evidence(self):
+        from streamscope.pipeline import byte_changes
+        a = dict(data=hex((0xfe << 120) | 0x1122), keep="0xffff", strb="0xfffe")
+        b = dict(data=hex((0xff << 120) | 0x3344), keep="0xfffd", strb="0xffff")
+        self.assertEqual(byte_changes(a, b), [dict(lane=15, expected=254, actual=255)])
+        self.assertEqual(byte_changes(a, dict(b, keep="0x1")), [])
+        with self.assertRaises(ValueError):
+            byte_changes(a, dict(b, keep="-1"))
+
     def test_localization(self):
         from streamscope.pipeline import localize
         def link(a, b, matched, reason):

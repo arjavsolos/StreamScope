@@ -51,6 +51,19 @@ function show(i){
  add(panel,'h2',source+' → '+sink);
  if(issue){
   add(panel,'p',issue.reason+(issue.changed?.length?' · '+issue.changed.join(', ').toUpperCase():''),'warn');
+  if(issue.bytes?.length){
+   const box=add(panel,'div',null,'scroll'), table=add(box,'table');
+   add(table,'caption','Changed bytes enabled at both stages');
+   const header=table.insertRow();
+   for(const name of ['Lane','Input','Output','XOR'])add(header,'th',name);
+   const hex=v=>'0x'+v.toString(16).padStart(2,'0').toUpperCase();
+   for(const byte of issue.bytes){
+    const row=table.insertRow();
+    for(const v of [byte.lane,hex(byte.expected),hex(byte.actual),hex(byte.expected^byte.actual)])add(row,'td',v);
+   }
+  }else if(issue.bytes){
+   add(panel,'p','No differing byte was enabled on both sides. Check KEEP and STRB before interpreting the data.');
+  }
   add(panel,'p',issue.hint,'hint');
   add(panel,'p','Highlighted rows mark the first comparison issue on this link. Tick is the simulator timestamp.');
  }else add(panel,'p','All recorded transfers matched. Showing the final accepted beats.');

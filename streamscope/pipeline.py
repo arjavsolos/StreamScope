@@ -23,6 +23,26 @@ def evidence(row):
                 **dict(zip(FIELDS, row[5:])))
 
 
+def byte_changes(expected, actual):
+    """Compare only data lanes enabled on both accepted transfers."""
+    if any(row[key] is None for row in (expected, actual) for key in ("data", "keep", "strb")):
+        return []
+    left, right = (int(row["data"], 0) for row in (expected, actual))
+    masks = [int(row[key], 0) for row in (expected, actual) for key in ("keep", "strb")]
+    if min(left, right, *masks) < 0:
+        raise ValueError("Negative pipeline data or byte mask")
+    common = masks[0] & masks[1] & masks[2] & masks[3]
+    changes = []
+    while common:
+        bit = common & -common
+        lane = bit.bit_length() - 1
+        before, after = (word >> (8 * lane) & 255 for word in (left, right))
+        if before != after:
+            changes.append(dict(lane=lane, expected=before, actual=after))
+        common ^= bit
+    return changes
+
+
 def diagnose(a, b, left, right, previous):
     if a is None:
         return "possible duplicate" if previous == b[5:] else "extra output"
@@ -72,6 +92,9 @@ def compare(db, source, sink, budget):
         result["issue"]["hint"] = explain(result["issue"])
         if a and b:
             result["issue"]["changed"] = [k for k, u, v in zip(FIELDS, a[5:], b[5:]) if u != v]
+            issue = result["issue"]
+            if "data" in issue["changed"]:
+                issue["bytes"] = byte_changes(issue["expected"], issue["actual"])
         break
     return result
 
