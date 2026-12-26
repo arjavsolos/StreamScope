@@ -1,11 +1,10 @@
 """Single-user loopback workspace. Retain no uploaded files between requests."""
-import io
 import json
 import secrets
 import sqlite3
 import tempfile
 import webbrowser
-from contextlib import redirect_stdout
+from types import SimpleNamespace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -87,11 +86,10 @@ def inspect_wave(root, wave, options):
     reports["Transactions"] = table.read_text(encoding="utf-8")
     pipeline_verdict = None
     if stages:
-        latency = [] if budget is None else ["--max-latency", str(budget)]
+        from .pipeline import inspect_path
         target = root/"pipeline.html"
-        with redirect_stdout(io.StringIO()) as output:
-            main(["pipeline", str(db), "--html", str(target), "--json", "--strict", *latency, "--", *stages])
-        pipeline_verdict = json.loads(output.getvalue())["verdict"]
+        args = SimpleNamespace(database=db, stages=stages, max_latency=budget, strict=True, html=target)
+        pipeline_verdict = inspect_path(args, result["window"])["verdict"]
         reports["Pipeline"] = target.read_text(encoding="utf-8")
     states = (result["verdict"], pipeline_verdict)
     overall = next(state for state in ("FAIL", "INCONCLUSIVE", "PASS") if state in states)

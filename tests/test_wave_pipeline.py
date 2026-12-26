@@ -45,6 +45,17 @@ class Pipeline(unittest.TestCase):
         with self.assertRaises(ValueError):
             byte_changes(a, dict(b, keep="-1"))
 
+    def test_stage_sample_bounds(self):
+        from streamscope.pipeline import attach_windows
+        trace = [dict(stage="a", transfer=dict(edge=edge)) for edge in (9, 10, 17, 24, 25)]
+        trace.append(dict(stage="b", transfer=None))
+        window = dict(start=10, signals=[("b","tvalid"),("a","tdata")],
+                      rows=[[i, False, "0", "xx01"] for i in range(15)])
+        attach_windows(trace, window)
+        self.assertEqual([len(item["samples"]) for item in trace[:-1]], [0, 5, 9, 5, 0])
+        self.assertEqual(trace[2]["samples"][4], dict(edge=17, reset=False, tdata="xx01"))
+        self.assertNotIn("samples", trace[-1])
+
     def test_localization(self):
         from streamscope.pipeline import localize
         def link(a, b, matched, reason):

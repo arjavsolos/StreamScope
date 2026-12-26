@@ -23,6 +23,15 @@ caption{text-align:left;padding:14px 0 6px;font:600 15px system-ui}
 #trace p{font-size:13px;color:#4b6174;margin:10px 0 0}
 #trace tr.input{background:#e1f7f3}
 #trace tr.output{background:#fff1dc}
+#trace button{padding:6px 10px;border:1px solid #83a4be;border-radius:6px}
+#samples .scroll{position:relative;background:#10283a;border-radius:9px}
+#samples table{color:white;border-collapse:separate;border-spacing:0}
+#samples th{background:#17394e;position:sticky;left:0;max-width:130px}
+#samples td,#samples th{border:1px solid #29485b;text-align:center;min-width:54px}
+#samples tr:first-child th{position:static}
+#samples .at{background:#874518}
+#samples td.high{border-top:3px solid #65efd2}
+#samples td.low{border-bottom:3px solid #65efd2}
 </style>
 <header><div><strong>StreamScope / Pipeline</strong><span id="status"></span></div></header>
 <main><h1>Transfer path</h1><p id="scope"></p><div id="alerts"></div>
@@ -49,20 +58,64 @@ if(report.focus){
  const f=report.focus;
  add(get('#alerts'),'p','Inspect first · '+f.source+' → '+f.sink+' · beat '+f.beat+' · '+f.reason,'hint');
 }
+function showSamples(item,button){
+ const box=get('#samples');
+ box.replaceChildren();
+ box.hidden=false;
+ for(const b of get('#trace').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===button));
+ const edge=item.transfer.edge;
+ add(box,'b',item.stage+' · accepted at edge '+edge);
+ if(!item.samples.length){
+  add(box,'p','Outside the saved window. Set Start edge to '+edge+' in the workspace and load the window.');
+  return;
+ }
+ const table=add(add(box,'div',null,'scroll'),'table'), head=table.insertRow();
+ add(head,'th','Pin');
+ for(const sample of item.samples)add(head,'th',sample.edge,sample.edge===edge?'at':'');
+ for(const pin of Object.keys(item.samples[0])){
+  if(pin==='edge')continue;
+  const row=table.insertRow();
+  add(row,'th',pin.toUpperCase());
+  for(const sample of item.samples){
+   const raw=sample[pin];
+   const value=pin==='reset'?(raw==null?'X':String(Number(raw))):
+     raw.length===1||/[xz]/i.test(raw)?raw.toUpperCase():'0x'+BigInt('0b'+raw).toString(16).toUpperCase();
+   const cell=add(row,'td',value,sample.edge===edge?'at':'');
+   if(value==='0'||value==='1')cell.classList.add(value==='1'?'high':'low');
+  }
+ }
+ add(box,'p','Sampled before each rising edge. RESET shows asserted state. Raw data includes masked lanes.');
+ const focus=head.querySelector('.at'), view=table.parentElement;
+ view.scrollLeft=focus.offsetLeft+(focus.offsetWidth-view.clientWidth-head.firstChild.offsetWidth)/2;
+}
+
 if(report.trace?.length){
  const box=get('#trace'), focus=report.focus;
  box.hidden=false;
  add(box,'h2','Beat '+focus.beat+' across stages');
  const table=add(add(box,'div',null,'scroll'),'table'),head=table.insertRow();
  for(const key of ['Stage','Edge','Data','Wait','Last','Keep','Strb'])add(head,'th',key);
- report.trace.forEach(({stage,transfer},index)=>{
+ const samples=add(box,'div');samples.id='samples';samples.hidden=true;
+ let initial;
+ report.trace.forEach((item,index)=>{
+  const {stage,transfer}=item;
   const row=table.insertRow();
   const role=index===focus.index?'input':index===focus.index+1?'output':'';
   row.className=role;
   add(row,'td',stage+(role?' · '+role:''));
   if(!transfer)add(row,'td','No accepted beat').colSpan=6;
-  else for(const key of ['edge','data','wait','last','keep','strb'])add(row,'td',transfer[key]??'—');
+  else{
+   const cell=add(row,'td');
+   if(item.samples){
+    const b=add(cell,'button',transfer.edge);
+    b.setAttribute('aria-label','Inspect '+stage+' at edge '+transfer.edge);
+    b.onclick=()=>showSamples(item,b);
+    if(!initial||role==='input'||role==='output')initial=b;
+   }else cell.textContent=transfer.edge;
+   for(const key of ['data','wait','last','keep','strb'])add(row,'td',transfer[key]??'—');
+  }
  });
+ if(initial)initial.click();
  add(box,'p','Rows use the same accepted beat number. After a drop, insertion or reset, they may represent different data.');
 }
 const nav=get('nav'), panel=get('article');

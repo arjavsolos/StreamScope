@@ -225,6 +225,29 @@ defaults to 100 rows. Use `--limit 0` for all matches up to 50,000 per HTML
 file. For larger runs, narrow the selection or export CSV. Anyone with the
 HTML can read all included payloads, even when filters hide them.
 
+### Inspect a pipeline in the workspace
+
+Choose **Try pipeline demo** to compare three transparent stages. The
+interfaces pass individually. At accepted beat 5 the buffer has 0x12340005
+and the output has 0x12340105. Select the edge buttons in the stage table
+to inspect the surrounding raw samples, including masked data lanes.
+The workspace embeds up to four edges on either side from the loaded
+window. For a missing window, load the indicated starting edge. Database-only
+CLI reports have accepted transfers but no raw signal samples.
+
+For your own VCD, add stages in signal-flow order. Use the arrows to
+reorder them or × to remove a stage. Set **Cycles per link** to a
+nonnegative limit or leave it blank. **Compare path** includes interface
+checks. The workspace verdict combines the path and all analyzed interfaces.
+Changing the path or budget removes the previous comparison.
+
+The suggested link prioritizes failures over incomplete comparisons,
+then the earliest accepted beat number and finally upstream order.
+The stage table follows that ordinal across interfaces. A dropped beat,
+insertion or reset can break alignment. Changed bytes are shown only
+where both stages enabled the lane with KEEP and STRB. These observations
+cannot establish which RTL statement caused the divergence.
+
 ### Find the first failing pipeline link
 
 After analyzing a capture with `--db run.db`, supply interface names in

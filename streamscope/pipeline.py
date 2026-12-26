@@ -131,6 +131,28 @@ def trace_beat(db, links, focus):
     return trace
 
 
+def attach_windows(trace, window):
+    """Add at most nine sampled edges per stage, never bridging a capture gap."""
+    pins = {}
+    for i, (name, key) in enumerate(window["signals"], 2):
+        pins.setdefault(name, {})[key] = i
+    for item in trace:
+        transfer = item["transfer"]
+        if not transfer:
+            continue
+        offset = transfer["edge"] - window["start"]
+        if not 0 <= offset < len(window["rows"]):
+            item["samples"] = []
+            continue
+        indices = pins[item["stage"]]
+        item["samples"] = [
+            dict(edge=window["start"]+i, reset=row[1],
+                 **{key: row[column] for key, column in indices.items()})
+            for i in range(max(0, offset-4), min(len(window["rows"]), offset+5))
+            for row in [window["rows"][i]]
+        ]
+
+
 def outcome(links, findings):
     states = {link_verdict(link) for link in links}
     return classify({k:n for group in findings.values() for k,n in group.items()},
@@ -168,7 +190,7 @@ def render(db, links, findings, args, focus, trace):
         output.write(template.replace("/*REPORT*/", data))
 
 
-def run(args):
+def inspect_path(args, window=None):
     names = args.stages
     if len(names) < 2 or len(set(names)) != len(names):
         raise ValueError("Supply at least two distinct stages without repeats")
@@ -205,12 +227,21 @@ def run(args):
         links = [compare(db, a, b, args.max_latency) for a, b in zip(names, names[1:])]
         focus = localize(links)
         trace = trace_beat(db, links, focus)
+        if window is not None:
+            attach_windows(trace, window)
         if args.html:
             render(db, links, findings, args, focus, trace)
+    return dict(focus=focus, trace=trace, links=links, findings=findings,
+                verdict=outcome(links, findings), passed=focus is None and not findings)
+
+
+def run(args):
+    report = inspect_path(args)
+    focus, links, findings = report["focus"], report["links"], report["findings"]
     first = links[focus["index"]] if focus else None
-    passed = first is None and not findings
+    passed = report["passed"]
     if args.json:
-        print(json.dumps(dict(focus=focus, trace=trace, links=links, passed=passed, findings=findings, verdict=outcome(links, findings))))
+        print(json.dumps(report))
     else:
         print(outcome(links, findings))
         for link in links:
