@@ -87,6 +87,9 @@ class Pipeline(unittest.TestCase):
             self.check_path("123", "--html", str(target))
             text = target.read_text(encoding="utf-8")
             data = json.loads(text.split("const report=", 1)[1].split(";\n", 1)[0])
+            self.assertEqual([r["stage"] for r in data["trace"]], list("abc"))
+            self.assertEqual(data["trace"][0]["transfer"]["beat"], 4)
+            self.assertIsNone(data["trace"][-1]["transfer"])
             self.assertEqual(data["focus"]["index"], 1)
             self.assertEqual(data["focus"]["verdict"], "INCONCLUSIVE")
             link = data["links"][1]

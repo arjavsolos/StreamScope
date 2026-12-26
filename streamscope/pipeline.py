@@ -118,13 +118,26 @@ def localize(links):
                 beat=matched+1, verdict=link_verdict(link), reason=link["issue"]["reason"])
 
 
+def trace_beat(db, links, focus):
+    """Look up the same ordinal across stages without assuming alignment."""
+    if focus is None:
+        return []
+    trace = []
+    for name in [links[0]["source"], *(link["sink"] for link in links)]:
+        row = db.execute(
+            "SELECT beat,packet,edge,tick,wait,data,keep,strb,last,tid,dest,user "
+            "FROM beats WHERE stream=? AND beat=?", (name, focus["beat"])).fetchone()
+        trace.append(dict(stage=name, transfer=evidence(row)))
+    return trace
+
+
 def outcome(links, findings):
     states = {link_verdict(link) for link in links}
     return classify({k:n for group in findings.values() for k,n in group.items()},
                     "INCONCLUSIVE" in states, "FAIL" in states)
 
 
-def render(db, links, findings, args):
+def render(db, links, findings, args, focus, trace):
     from pathlib import Path
 
     panels = []
@@ -132,8 +145,8 @@ def render(db, links, findings, args):
         issue = link["issue"] or {}
         context = {}
         for side, name in (("expected", link["source"]), ("actual", link["sink"])):
-            focus = issue.get(side)
-            center = focus["beat"] if focus else max(1, link["matched"])
+            transfer = issue.get(side)
+            center = transfer["beat"] if transfer else max(1, link["matched"])
             cursor = db.execute(
                 "SELECT beat,packet,edge,tick,wait,data,keep,strb,last,tid,dest,user "
                 "FROM beats WHERE stream=? AND beat BETWEEN ? AND ? ORDER BY beat",
@@ -148,7 +161,7 @@ def render(db, links, findings, args):
             return [safe(item) for item in value]
         return str(value) if isinstance(value, int) and abs(value) >= 2**53 else value
 
-    report = dict(focus=localize(links), verdict=outcome(links, findings), links=panels, findings=findings, strict=args.strict, budget=args.max_latency)
+    report = dict(focus=focus, trace=trace, verdict=outcome(links, findings), links=panels, findings=findings, strict=args.strict, budget=args.max_latency)
     data = json.dumps(safe(report)).replace("<", r"\u003c")
     template = Path(__file__).with_name("pipeline.html").read_text(encoding="utf-8")
     with args.html.open("x", encoding="utf-8") as output:
@@ -190,13 +203,14 @@ def run(args):
                 if counts:
                     findings[name] = counts
         links = [compare(db, a, b, args.max_latency) for a, b in zip(names, names[1:])]
+        focus = localize(links)
+        trace = trace_beat(db, links, focus)
         if args.html:
-            render(db, links, findings, args)
-    focus = localize(links)
+            render(db, links, findings, args, focus, trace)
     first = links[focus["index"]] if focus else None
     passed = first is None and not findings
     if args.json:
-        print(json.dumps(dict(focus=focus, links=links, passed=passed, findings=findings, verdict=outcome(links, findings))))
+        print(json.dumps(dict(focus=focus, trace=trace, links=links, passed=passed, findings=findings, verdict=outcome(links, findings))))
     else:
         print(outcome(links, findings))
         for link in links:

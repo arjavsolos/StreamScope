@@ -86,6 +86,8 @@ def check(page, url, clean, mixed):
     expect(page.locator("#status")).to_contain_text("Path FAIL · Interfaces PASS")
     expect(report.locator("#alerts")).to_contain_text("top.buffer → top.output · beat 5")
     expect(report.locator("nav button").nth(1)).to_have_attribute("aria-pressed", "true")
+    expect(report.locator("#trace tr.input")).to_contain_text("0x12340005")
+    expect(report.locator("#trace tr.output")).to_contain_text("0x12340105")
     expect(report.locator("article table").first).to_contain_text("0x01")
     expect(page.locator("#add")).to_be_disabled()
     page.get_by_role("button", name="Move earlier top.output").click()

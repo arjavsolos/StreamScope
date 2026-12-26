@@ -18,9 +18,15 @@ td,th{text-align:right;padding:8px;border-bottom:1px solid #e4eaf0}
 th{background:#eff3f7;font:600 12px system-ui}tr.focus{background:#fff3cf;font-weight:bold}
 caption{text-align:left;padding:14px 0 6px;font:600 15px system-ui}
 @media(max-width:600px){main,header div,article{padding:12px}h1{font-size:22px}}
+#trace{background:white;border:1px solid #ccd7e2;border-radius:12px;padding:14px;margin-bottom:16px}
+#trace td:first-child,#trace th:first-child{text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:110px}
+#trace p{font-size:13px;color:#4b6174;margin:10px 0 0}
+#trace tr.input{background:#e1f7f3}
+#trace tr.output{background:#fff1dc}
 </style>
 <header><div><strong>StreamScope / Pipeline</strong><span id="status"></span></div></header>
 <main><h1>Transfer path</h1><p id="scope"></p><div id="alerts"></div>
+<section id="trace" hidden></section>
 <nav aria-label="Pipeline links"></nav><article aria-live="polite"></article></main>
 <script>
 const report=/*REPORT*/;
@@ -42,6 +48,22 @@ for(const [name,counts] of Object.entries(findings)){
 if(report.focus){
  const f=report.focus;
  add(get('#alerts'),'p','Inspect first · '+f.source+' → '+f.sink+' · beat '+f.beat+' · '+f.reason,'hint');
+}
+if(report.trace?.length){
+ const box=get('#trace'), focus=report.focus;
+ box.hidden=false;
+ add(box,'h2','Beat '+focus.beat+' across stages');
+ const table=add(add(box,'div',null,'scroll'),'table'),head=table.insertRow();
+ for(const key of ['Stage','Edge','Data','Wait','Last','Keep','Strb'])add(head,'th',key);
+ report.trace.forEach(({stage,transfer},index)=>{
+  const row=table.insertRow();
+  const role=index===focus.index?'input':index===focus.index+1?'output':'';
+  row.className=role;
+  add(row,'td',stage+(role?' · '+role:''));
+  if(!transfer)add(row,'td','No accepted beat').colSpan=6;
+  else for(const key of ['edge','data','wait','last','keep','strb'])add(row,'td',transfer[key]??'—');
+ });
+ add(box,'p','Rows use the same accepted beat number. After a drop, insertion or reset, they may represent different data.');
 }
 const nav=get('nav'), panel=get('article');
 function show(i){
