@@ -63,6 +63,9 @@ def inspect_wave(root, wave, options):
     stages = options.get("stages", [])
     if not isinstance(stages, list) or not all(isinstance(s, str) for s in stages):
         raise ValueError("Invalid stage names")
+    budget = options.get("max_latency")
+    if budget is not None and (type(budget) is not int or not 0 <= budget <= 2**53-1):
+        raise ValueError("Use a nonnegative whole number of cycles for the latency limit")
     mapping = None
     if options.get("generic"):
         from .discovery import suggest
@@ -84,9 +87,10 @@ def inspect_wave(root, wave, options):
     reports["Transactions"] = table.read_text(encoding="utf-8")
     pipeline_verdict = None
     if stages:
+        latency = [] if budget is None else ["--max-latency", str(budget)]
         target = root/"pipeline.html"
         with redirect_stdout(io.StringIO()) as output:
-            main(["pipeline", str(db), "--html", str(target), "--json", "--strict", "--", *stages])
+            main(["pipeline", str(db), "--html", str(target), "--json", "--strict", *latency, "--", *stages])
         pipeline_verdict = json.loads(output.getvalue())["verdict"]
         reports["Pipeline"] = target.read_text(encoding="utf-8")
     states = (result["verdict"], pipeline_verdict)

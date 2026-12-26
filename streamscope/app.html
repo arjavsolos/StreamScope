@@ -75,7 +75,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 210px);min-height:520px;bor
 </section></div>
 </main>
 <section hidden id="workspace">
-<div id="bar" class="row"><select aria-label="Pipeline stage" id="stage"></select><button id="add">Add stage</button><ol id="path" aria-label="Comparison order"></ol><button id="clear">Clear</button><button class="primary" id="compare">Compare path</button></div>
+<div id="bar" class="row"><select aria-label="Pipeline stage" id="stage"></select><button id="add">Add stage</button><ol id="path" aria-label="Comparison order"></ol><button id="clear">Clear</button><label>Cycles per link <input id="budget" type="number" min="0" max="9007199254740991" step="1" placeholder="No limit" style="width:118px"></label><button class="primary" id="compare">Compare path</button></div>
 <nav id="tabs"><span id="range">Start edge <input id="start" type="number" min="1" value="1" style="width:100px"> <button id="load">Load window</button></span><a id="download" download>Save report</a></nav>
 <iframe title="Analysis report" sandbox="allow-scripts" id="frame"></iframe></section>
 <script>
@@ -121,6 +121,7 @@ function path(){
   path.append(item);
  });
  $('stage').disabled=busy;
+ $('budget').disabled=busy;
  for(const option of $('stage').options)option.disabled=stages.includes(option.value);
  if(!$('stage').value||$('stage').selectedOptions[0]?.disabled)$('stage').value=Array.from($('stage').options).find(o=>!o.disabled)?.value||'';
  $('add').disabled=busy||!$('stage').value;
@@ -136,12 +137,14 @@ function show(data,tab){
 }
 async function analyze(file){
  if(busy)return;
+ if(stages.length>=2&&!$('budget').reportValidity())return;
  const example=file==='pipeline';
  if(!example&&file&&(!/\.vcd$/i.test(file.name)||file.size>104857600)){
  $('status').textContent='Choose an uncompressed .vcd file up to 100 MiB.';return}
  busy=true;path();$('pick').disabled=$('demo').disabled=$('example').disabled=true;delete $('status').dataset.state;$('status').textContent='Analyzing locally…';
  try{
  const options=example?{demo:'pipeline',stages:current?stages:undefined}:file?{memory:$('mode').value==='memory',bus:$('bus').value.trim(),reset_n:$('reset_n').value.trim(),readback:$('readback').checked,clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,start:Number($('start').value),stages:stages.length>1?stages:[]}:{demo:true};
+ if(stages.length>=2&&$('budget').value!=='')options.max_latency=$('budget').valueAsNumber;
  const response=await fetch('/',{method:'POST',body:example?'':file||'',headers:{'X-Session':'TOKEN_HERE','X-Options':encodeURIComponent(JSON.stringify(options))}});
  const data=await response.json();
  if(!response.ok)throw Error(data.error);
@@ -160,6 +163,7 @@ async function analyze(file){
 $('add').onclick=()=>{if(!busy&&!stages.includes($('stage').value)){stages.push($('stage').value);edit()}};
 $('clear').onclick=()=>{if(!busy){stages=[];edit()}};
 $('load').onclick=()=>analyze(source);
+$('budget').oninput=edit;
 $('compare').onclick=()=>analyze(source);
 $('pick').onclick=()=>$('file').click();
 $('file').onchange=e=>{if(e.target.files.length)analyze(e.target.files[0])};

@@ -32,6 +32,24 @@ $var wire 32 z out_tdata $end
                              [dict(lane=0, expected=10, actual=11)])
             self.assertEqual(data["verdict"], "FAIL")
 
+    def test_pipeline_latency_option(self):
+        import tempfile
+        from pathlib import Path
+        from streamscope.app import inspect_wave
+        from streamscope.examples import write_pipeline_demo, PIPELINE_STAGES
+        for budget in (None, 0, 1, 2, -1, True, 1.5, "2", 2**53):
+            with self.subTest(budget=budget), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                wave = root/"demo.vcd"
+                write_pipeline_demo(wave)
+                options = dict(stages=PIPELINE_STAGES[:2], max_latency=budget)
+                if budget is not None and (type(budget) is not int or budget not in (0, 1, 2)):
+                    with self.assertRaisesRegex(ValueError, "latency"):
+                        inspect_wave(root, wave, options)
+                else:
+                    data = inspect_wave(root, wave, options)
+                    self.assertEqual(data["pipeline_verdict"], "FAIL" if budget in (0, 1) else "PASS")
+
     def test_local_session(self):
         with server() as http:
             worker = Thread(target=http.serve_forever, args=(0.02,), daemon=True)
