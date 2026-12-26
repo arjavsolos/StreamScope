@@ -82,12 +82,17 @@ def inspect_wave(root, wave, options):
     table = root/"transactions.html"
     main(["transactions", str(db), "--limit", "50000", "--html", str(table)])
     reports["Transactions"] = table.read_text(encoding="utf-8")
+    pipeline_verdict = None
     if stages:
         target = root/"pipeline.html"
-        with redirect_stdout(io.StringIO()):
-            main(["pipeline", str(db), "--html", str(target), "--", *stages])
+        with redirect_stdout(io.StringIO()) as output:
+            main(["pipeline", str(db), "--html", str(target), "--json", "--strict", "--", *stages])
+        pipeline_verdict = json.loads(output.getvalue())["verdict"]
         reports["Pipeline"] = target.read_text(encoding="utf-8")
-    return dict(verdict=result["verdict"], reports=reports, ports=[p["name"] for p in ports], total=total,
+    states = (result["verdict"], pipeline_verdict)
+    overall = next(state for state in ("FAIL", "INCONCLUSIVE", "PASS") if state in states)
+    return dict(verdict=overall, interface_verdict=result["verdict"], pipeline_verdict=pipeline_verdict,
+                reports=reports, ports=[p["name"] for p in ports], total=total,
                 edges=result["edges"], findings=sum(sum(p["counts"].values()) for p in ports))
 
 

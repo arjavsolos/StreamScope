@@ -75,9 +75,17 @@ iframe{display:block;width:100%;height:calc(100dvh - 210px);min-height:520px;bor
 <script>
 const $=id=>document.getElementById(id);
 let source, stages=[], busy=false, url, current;
+function summary(data){
+ $('status').textContent=data.reports.Memory?source.name+' · '+data.total+' completed bursts · '+data.findings+' findings recorded':[source?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers'+(data.total>50000?' (table shows first 50,000)':'')].join(' · ');
+ $('status').dataset.state=data.verdict;
+ $('status').textContent=data.verdict+' · '+(data.pipeline_verdict?'Path '+data.pipeline_verdict+' · Interfaces '+data.interface_verdict+' · ':'')+$('status').textContent;
+}
 function edit(){
  if(current?.reports.Pipeline){
   delete current.reports.Pipeline;
+  current.pipeline_verdict=null;
+  current.verdict=current.interface_verdict;
+  summary(current);
   $('tabs').querySelectorAll('button').forEach(b=>{if(b.textContent==='Pipeline')b.remove()});
   show(current,'Diagnostics');
  }
@@ -106,9 +114,7 @@ async function analyze(file){
  if(!response.ok)throw Error(data.error);
  current=data;source=file;
  $('home').hidden=true;$('workspace').hidden=false;$('reset').hidden=false;
- $('status').textContent=data.reports.Memory?file.name+' · '+data.total+' completed bursts · '+data.findings+' findings recorded':[file?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers'+(data.total>50000?' (table shows first 50,000)':'')].join(' · ');
- $('status').dataset.state=data.verdict;
- $('status').textContent=data.verdict+' · '+$('status').textContent;
+ summary(data);
  $('stage').replaceChildren(...data.ports.map(n=>new Option(n,n)));
  $('bar').style.display=data.ports.length>1?'flex':'none';
  $('tabs').replaceChildren($('range'),$('download'));$('range').hidden=!file||!!data.reports.Memory;

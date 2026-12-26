@@ -7,6 +7,27 @@ from streamscope.app import server
 
 
 class Workspace(unittest.TestCase):
+    def test_pipeline_verdict_with_clean_interfaces(self):
+        import tempfile
+        from pathlib import Path
+        from streamscope.app import inspect_wave
+        from streamscope.examples import write_vcd
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wave = root/"test.vcd"
+            write_vcd(wave, [(1, 1, 1, 1, 15, 10)])
+            other = """$var wire 1 a out_tvalid $end
+$var wire 1 b out_tready $end
+$var wire 1 e out_tlast $end
+$var wire 32 z out_tdata $end
+"""
+            wave.write_text(wave.read_text().replace("$upscope", other+"$upscope")
+                            .replace("#0 0!", "#0 0! b1011 z"))
+            data = inspect_wave(root, wave, dict(stages=["top.m_axis", "top.out"]))
+            self.assertEqual(data["interface_verdict"], "PASS")
+            self.assertEqual(data["pipeline_verdict"], "FAIL")
+            self.assertEqual(data["verdict"], "FAIL")
+
     def test_local_session(self):
         with server() as http:
             worker = Thread(target=http.serve_forever, args=(0.02,), daemon=True)
