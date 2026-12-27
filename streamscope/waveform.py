@@ -32,6 +32,12 @@ class FST(VCD):
             from pywellen import Waveform
         except ImportError as error:
             raise ValueError("FST requires the optional reader. Run python -m pip install '.[fst]'") from error
+        path = Path(path)
+        # Validate the input before the native reader, which can panic on open.
+        if not path.is_file():
+            raise ValueError(f"Expected a readable FST file: {path}")
+        with path.open("rb"):
+            pass
         try:
             self.file = Waveform(str(path))
         except Exception as error:

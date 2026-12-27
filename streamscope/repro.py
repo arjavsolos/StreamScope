@@ -81,8 +81,16 @@ def replay(path,protocol,max_bytes=axi4.DEFAULT_LIMIT):
 
 
 def normalize(event, first):
-    return {key:(val+first-1 if key=="edge" or key.endswith("_edge") else val)
-            for key,val in event.items() if key!="time"}
+    normalized = {key: (val+first-1 if key=="edge" or key.endswith("_edge") else val)
+                  for key, val in event.items() if key!="time"}
+    # The generated explanation names both the start and end of a stall.
+    # Translate both coordinates so a cut inside the stall still fails.
+    diagnosis = event.get("diagnosis")
+    if first != 1 and isinstance(diagnosis, dict) and isinstance(diagnosis.get("evidence"), str):
+        evidence = re.sub(r"\bat edge ([0-9]+)\b",
+                          lambda m: f"at edge {int(m[1])+first-1}", diagnosis["evidence"])
+        normalized["diagnosis"] = dict(diagnosis, evidence=evidence)
+    return normalized
 
 
 def digest(path):

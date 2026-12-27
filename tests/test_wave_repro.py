@@ -83,3 +83,44 @@ class Replay(unittest.TestCase):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
                 main(["replay", str(self.case)])
             self.assertEqual(exc.exception.code, 2)
+
+    def test_late_failure_preserves_stall_start(self):
+        from streamscope.examples import write_vcd
+        idle = (1, 0, 1, 0, 15, 0)
+        stall = (1, 1, 0, 0, 15, 7)
+        for length, end in ((1, idle), (40, (1, 1, 1, 0, 15, 8)),
+                            (70, (1, 1, 1, 1, 15, 7))):
+            case = self.root / f"case-{length}"
+            wave = self.root / f"input-{length}.vcd"
+            write_vcd(wave, [idle]*500 + [stall]*length + [end])
+            with self.subTest(length=length), redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["repro", str(wave), str(case), *self.args[3:]]), 0)
+                data = json.loads((case/"case.json").read_text(encoding="utf-8"))
+                self.assertEqual(data["original"]["edge"], 501 + length)
+                self.assertLessEqual(data["first_edge"], 501)
+                self.assertEqual(data["edges"], 32 if length == 1 else 128)
+                self.assertIn("at edge 501.", data["original"]["diagnosis"]["evidence"])
+                self.assertEqual(main(["replay", str(case)]), 0)
+
+    def test_missing_fst_input(self):
+        from unittest.mock import patch
+        import sys
+        from types import SimpleNamespace
+        from streamscope.waveform import FST
+
+        def unexpected_open(path):
+            self.fail(f"Native reader called for {path}")
+
+        reader = SimpleNamespace(Waveform=unexpected_open)
+        with patch.dict(sys.modules, {"pywellen": reader}):
+            with self.assertRaisesRegex(ValueError, "readable FST file"):
+                FST(str(self.root/"missing.fst"))
+        for path in (self.root/"missing.fst", self.root/"folder.FST"):
+            if path.suffix == ".FST":
+                path.mkdir()
+            with self.subTest(path=path), patch.dict(sys.modules, {"pywellen": reader}), redirect_stderr(io.StringIO()) as err:
+                with self.assertRaises(SystemExit) as exc:
+                    main(["analyze", str(path), "--no-html"])
+                self.assertEqual(exc.exception.code, 2)
+                self.assertIn("readable FST file", err.getvalue())
+                self.assertNotIn("Traceback", err.getvalue())
