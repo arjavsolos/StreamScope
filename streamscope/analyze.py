@@ -69,6 +69,44 @@ class Monitor:
         self.history.clear()
         self.pending.clear()
 
+    def check_held(self, state, row):
+        old = self.held
+        changed = [k for k in self.controls if row[k] is not None and row[k] != old[k]]
+        if changed:
+            detail = ", ".join(f"{k.upper()} {old[k]} → {row[k]}" for k in changed)
+            self.emit("control", detail, row, changed)
+
+        # An unknown byte cannot erase evidence on another known lane.
+        active = old["tkeep"] & old["tstrb"]
+        enabled = (row["tkeep"] or 0) & (row["tstrb"] or 0)
+        current = row["tdata"]
+        unknown = False
+        if current is None or active & ~enabled:
+            bits = state.get(self.port.pins["tdata"], "x").rjust(self.port.width, "x")
+            current = 0
+            remaining = active
+            while remaining:
+                bit = remaining & -remaining
+                shift = 8 * (bit.bit_length() - 1)
+                end = len(bits) - shift
+                byte = value(bits[end-8:end])
+                if byte is None:
+                    unknown = True
+                    active ^= bit
+                else:
+                    current |= byte << shift
+                remaining ^= bit
+        diff = old["tdata"] ^ current
+        if diff:
+            lanes = [i for i in range(self.port.width//8)
+                     if active >> i & 1 and diff >> (8*i) & 255]
+            if lanes:
+                detail = f"Enabled byte lanes {lanes} changed"
+                if not unknown:
+                    detail += f" from {old['tdata']:#x} to {current:#x}"
+                self.emit("payload", detail + ".", row)
+        return unknown
+
     def step(self, edge, time, state, reset):
         stats = self.stats
         if reset is True:
@@ -83,41 +121,22 @@ class Monitor:
             for event in self.pending:
                 event["window"].append(row)
             self.pending = [e for e in self.pending if edge-e["edge"] < 4]
+        unknown_lane = False
+        if reset is False and valid and self.held:
+            unknown_lane = self.check_held(state, row)
+        if reset is False and valid and f["tstrb"] is not None and f["tkeep"] is not None:
+            if reserved := f["tstrb"] & ~f["tkeep"]:
+                self.emit("qualifier", f"TSTRB asserted without TKEEP on lane mask {reserved:#x}.", row)
         if reset is None or valid is None or (valid and None in f.values()):
             stats["unknown"] += 1
             self.emit("unknown", "Uncertain reset or active signals. Checks interrupted.", row)
             self.clear()
             return
-        if valid and (reserved := f["tstrb"] & ~f["tkeep"]):
-            self.emit("qualifier", f"TSTRB asserted without TKEEP on lane mask {reserved:#x}.", row)
-        if self.held:
-            old = self.held
-            if not valid:
-                self.emit("withdrawn", "VALID dropped while a beat was pending.", row)
-            else:
-                changed = [k for k in self.controls if f[k]!=old[k]]
-                if changed:
-                    self.emit("control", ", ".join(f"{k.upper()} {old[k]} → {f[k]}" for k in changed), row, changed)
-                common = old["tkeep"] & old["tstrb"]
-                # The RTL tap checks lanes enabled on the original offer.
-                current = f["tdata"]
-                if common & ~(f["tkeep"] & f["tstrb"]):
-                    bits = state.get(self.port.pins["tdata"], "x").rjust(self.port.width, "x")
-                    for lane in range(self.port.width // 8):
-                        if common >> lane & 1:
-                            end = len(bits) - 8*lane
-                            byte = value(bits[end-8:end])
-                            if byte is None:
-                                self.emit("unknown", "Previously enabled byte became unknown.", row)
-                                stats["unknown"] += 1
-                                current = old["tdata"]
-                                break
-                            current |= byte << (8*lane)
-                diff = old["tdata"] ^ current
-                lanes = [i for i in range(self.port.width//8) if common >> i & 1 and diff >> (8*i) & 255] if diff else []
-                if lanes:
-                    self.emit("payload", f"Enabled byte lanes {lanes} changed from "
-                              f"{old['tdata']:#x} to {current:#x}.", row)
+        if unknown_lane:
+            self.emit("unknown", "Previously enabled byte became unknown.", row)
+            stats["unknown"] += 1
+        if self.held and not valid:
+            self.emit("withdrawn", "VALID dropped while a beat was pending.", row)
         cov = self.coverage
         if valid and ready:
             cov["transfer"] += 1

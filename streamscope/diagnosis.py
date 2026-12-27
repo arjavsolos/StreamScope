@@ -57,7 +57,9 @@ def explain_stream(kind, row, stalled, changed=()):
             rule = "Once the source asserts VALID, it must keep VALID high until a handshake."
             check = "Inspect the source VALID clear condition and any flush or pause input during the stall."
         else:
-            if row["tready"]:
+            if row["tready"] is None:
+                evidence += f"READY was unknown at edge {edge}. Acceptance is uncertain."
+            elif row["tready"]:
                 evidence += f"VALID and READY were both high at edge {edge}. The changed beat was accepted."
             else:
                 evidence += f"READY was still low at edge {edge}. No transfer occurred."
