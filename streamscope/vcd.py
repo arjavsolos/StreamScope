@@ -117,7 +117,7 @@ class VCD:
             raise ValueError(f"Specify one scalar {explicit or candidates[0]} by full path")
         return next(iter(matches))
 
-    def changes(self, wanted):
+    def changes(self, wanted, clock=None):
         # A bounded, capture-local cache avoids rescanning repeated wide
         # background values. Always check each declaration and width first.
         @lru_cache(maxsize=8)
@@ -134,6 +134,8 @@ class VCD:
                     raise ValueError(f"Undeclared identifier {code} at tick {now}")
                 if code in wanted:
                     width = self.widths[code]
+                    if code == clock and code in delta and delta[code] != first:
+                        raise ValueError(f"Conflicting clock values at tick {now}")
                     delta[code] = first if width == 1 else first.zfill(width)
                 continue
             if first == "#":
@@ -188,6 +190,8 @@ class VCD:
                 if len(bits)>width or not _VALID_BITS(bits):
                     raise ValueError(f"Bad value for {code}")
                 if code in wanted:
+                    if code == clock and code in delta and delta[code] != bits:
+                        raise ValueError(f"Conflicting clock values at tick {now}")
                     delta[code] = bits.rjust(width, bits[0] if bits[0] in "xz" else "0")
         if dumping:
             raise ValueError("Unfinished VCD dump")
@@ -196,7 +200,7 @@ class VCD:
 
     def edges(self, clock, wanted):
         state = {}
-        for stamp, delta in self.changes(wanted | {clock}):
+        for stamp, delta in self.changes(wanted | {clock}, clock):
             if delta.get(clock) in ("x", "z") and state.get(clock) in ("0", "1"):
                 raise ValueError(f"Clock became unknown at tick {stamp}. Incomplete capture.")
             if state.get(clock) == "0" and delta.get(clock) == "1":

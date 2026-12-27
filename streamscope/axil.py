@@ -56,13 +56,20 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
             if len(events) < limit:
                 events.append(dict(edge=edge, time=tick, channel=channel, kind=kind, **details))
 
-        def clear():
-            held.clear()
-            for queue in queues.values():
-                queue.clear()
+        # Read and write handshakes are independent. Only discard the
+        # affected direction when a channel loses alignment.
+        def clear(directions=("r", "b")):
+            for direction in directions:
+                channels = ("ar", "r") if direction == "r" else ("aw", "w", "b")
+                for channel in channels:
+                    held.pop(channel, None)
+                    accepted.pop(channel, None)
+                    if channel in queues:
+                        queues[channel].clear()
 
         edge = 0
         for edge, (tick, state) in enumerate(wave.edges(clk,set(pins.values()) | {rst}),1):
+            accepted = {}
             if rst is not None and state.get(rst) != "1":
                 if state.get(rst) != "0":
                     issue("reset","unknown")
@@ -76,8 +83,7 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                 masked = "".join(bits[i:i+8] if fields["wstrb"] & (1 << ((width-i)//8-1))
                                  else "00000000" for i in range(0, width, 8))
                 fields["wdata"] = value(masked)
-            accepted = {}
-            uncertain = False
+            uncertain = set()
             for ch, keys in CHANNELS.items():
                 valid, ready = fields[ch+"valid"], fields[ch+"ready"]
                 payload = {k:fields[k] for k in keys if k in fields}
@@ -89,7 +95,7 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     issue(ch, "unknown", signal="rdata")
                 elif valid is None or (valid and (ready is None or None in payload.values())):
                     issue(ch,"unknown")
-                    uncertain = True
+                    uncertain.add("r" if ch in ("r", "ar") else "b")
                     continue
                 if ch in held:
                     if not valid:
@@ -104,12 +110,11 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                 if valid and ready:
                     accepted[ch] = payload
             if uncertain:
-                clear()
-                continue
+                clear(uncertain)
 
             # A response offer requires requests accepted on earlier clock edges.
             for ch, required, kind in (("b", ("aw","w"), "writes"), ("r", ("ar",), "reads")):
-                if not fields[ch+"valid"]:
+                if ch in uncertain or not fields[ch+"valid"]:
                     continue
                 missing = [k for k in required if not queues[k]]
                 if missing:

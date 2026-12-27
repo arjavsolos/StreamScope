@@ -71,41 +71,40 @@ class Monitor:
 
     def check_held(self, state, row):
         old = self.held
-        changed = [k for k in self.controls if row[k] is not None and row[k] != old[k]]
+        changed = [k for k in self.controls if old[k] is not None
+                   and row[k] is not None and row[k] != old[k]]
         if changed:
             detail = ", ".join(f"{k.upper()} {old[k]} → {row[k]}" for k in changed)
             self.emit("control", detail, row, changed)
 
-        # An unknown byte cannot erase evidence on another known lane.
-        active = old["tkeep"] & old["tstrb"]
+        active = (old["tkeep"] or 0) & (old["tstrb"] or 0)
         enabled = (row["tkeep"] or 0) & (row["tstrb"] or 0)
         current = row["tdata"]
+        previous = old["tdata"]
         unknown = False
-        if current is None or active & ~enabled:
+        if previous is None or current is None or active & ~enabled:
+            # Compare the intersection of known bits, even within one X/Z byte.
             bits = state.get(self.port.pins["tdata"], "x").rjust(self.port.width, "x")
-            current = 0
-            remaining = active
-            while remaining:
-                bit = remaining & -remaining
-                shift = 8 * (bit.bit_length() - 1)
-                end = len(bits) - shift
-                byte = value(bits[end-8:end])
-                if byte is None:
-                    unknown = True
-                    active ^= bit
-                else:
-                    current |= byte << shift
-                remaining ^= bit
-        diff = old["tdata"] ^ current
+            known = int(bits.translate(str.maketrans("01xz", "1100")), 2)
+            current = int(bits.translate(str.maketrans("xz", "00")), 2)
+            if previous is None:
+                prior = old["_bits"]
+                previous = int(prior.translate(str.maketrans("xz", "00")), 2)
+                known &= int(prior.translate(str.maketrans("01xz", "1100")), 2)
+            diff = (previous ^ current) & known
+            unknown = any(active >> i & 1 and (known >> (8*i)) & 255 != 255
+                          for i in range(self.port.width//8))
+        else:
+            diff = previous ^ current
         if diff:
             lanes = [i for i in range(self.port.width//8)
                      if active >> i & 1 and diff >> (8*i) & 255]
             if lanes:
                 detail = f"Enabled byte lanes {lanes} changed"
                 if not unknown:
-                    detail += f" from {old['tdata']:#x} to {current:#x}"
+                    detail += f" from {previous:#x} to {current:#x}"
                 self.emit("payload", detail + ".", row)
-        return unknown
+        return unknown and old["tdata"] is not None
 
     def step(self, edge, time, state, reset):
         stats = self.stats
@@ -127,12 +126,17 @@ class Monitor:
         if reset is False and valid and f["tstrb"] is not None and f["tkeep"] is not None:
             if reserved := f["tstrb"] & ~f["tkeep"]:
                 self.emit("qualifier", f"TSTRB asserted without TKEEP on lane mask {reserved:#x}.", row)
-        if reset is None or valid is None or (valid and None in f.values()):
+        uncertain = reset is None or valid is None or (valid and None in f.values())
+        if uncertain:
             stats["unknown"] += 1
             self.emit("unknown", "Uncertain reset or active signals. Checks interrupted.", row)
-            self.clear()
-            return
-        if unknown_lane:
+            if reset is None or not valid or ready != 0:
+                self.clear()
+                return
+            # The data is uncertain but this is still a known stalled offer.
+            if f["tdata"] is None:
+                f["_bits"] = state.get(self.port.pins["tdata"], "x").rjust(self.port.width, "x")
+        elif unknown_lane:
             self.emit("unknown", "Previously enabled byte became unknown.", row)
             stats["unknown"] += 1
         if self.held and not valid:
@@ -151,7 +155,7 @@ class Monitor:
             cov["stall"] += 1
             cov["multi_stall"] += int(self.run==1)
             if "stalled_last" in cov:
-                cov["stalled_last"] += f["tlast"]
+                cov["stalled_last"] += int(f["tlast"] == 1)
         else:
             cov["idle"] += 1
         self.held = f if valid and not ready else None
@@ -181,6 +185,8 @@ class Monitor:
                 if f["tlast"]:
                     self.length = 0
         self.history.append(row)
+        if uncertain:
+            return None
         return f if valid and ready else {}
 
     def report(self, clock_mhz=None):

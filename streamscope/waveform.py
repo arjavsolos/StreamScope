@@ -54,7 +54,7 @@ class FST(VCD):
         for stamp,value in self.variables[code].signal:
             yield stamp,code,bits(value,self.widths[code])
 
-    def changes(self,wanted):
+    def changes(self,wanted,clock=None):
         # Load only selected signals. Group simultaneous changes before sampling.
         timelines = [self.timeline(c) for c in wanted if c is not None]
         now,delta = None,{}
@@ -64,6 +64,8 @@ class FST(VCD):
                     if delta:
                         yield now,delta
                     now,delta = stamp,{}
+                if code == clock and code in delta and delta[code] != value:
+                    raise ValueError(f"Conflicting clock values at tick {stamp}")
                 delta[code] = value
         except Exception as error:
             raise ValueError(f"FST signal read failed: {error}") from error

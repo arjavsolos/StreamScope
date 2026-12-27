@@ -118,20 +118,28 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     windows.mark(edge)
                 events.append(dict(edge=edge,time=tick,channel=channel,kind=kind,**details))
 
-        def clear():
-            memory.clear()
-            inflight.clear()
-            ambiguous.clear()
-            aw.clear()
-            data.clear()
-            held.clear()
-            pending.clear()
-            for group in responses.values():
-                group.clear()
+        # Read and write handshakes are independent. Only discard the
+        # affected direction when a channel loses alignment.
+        def clear(directions=("r", "b")):
+            for direction in directions:
+                channels = ("ar", "r") if direction == "r" else ("aw", "w", "b")
+                for channel in channels:
+                    held.pop(channel, None)
+                    accepted.pop(channel, None)
+                    offers.pop(channel, None)
+                responses[direction].clear()
+                pending.pop("reads" if direction == "r" else "writes", None)
+                if direction == "b":
+                    aw.clear()
+                    data.clear()
+                    memory.clear()
+                    inflight.clear()
+                    ambiguous.clear()
 
         wanted = set(pins.values()) | {rst}
         edge = 0
         for edge,(tick,state) in enumerate(wave.edges(clk,wanted),1):
+            accepted, offers = {}, {}
             if capture:
                 windows.sample(edge, state, codes)
             if rst and state.get(rst)!="1":
@@ -140,8 +148,7 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                 clear()
                 continue
             stats["active"] += 1
-            accepted, offers = {}, {}
-            unknown = False
+            unknown = set()
             for ch,keys in FIELDS.items():
                 def sample(key):
                     return value(state.get(pins[ch+key],"x"))
@@ -151,7 +158,7 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     stats["errors"] += 1
                 if valid is None or (valid and (ready is None or None in fields.values())):
                     issue(ch,"unknown")
-                    unknown = True
+                    unknown.add("r" if ch in ("r", "ar") else "b")
                     continue
                 if valid and ch in ("w", "r") and (not ready or ch in held):
                     raw = state.get(pins[ch+"data"], "x").rjust(bits, "x")
@@ -171,7 +178,7 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                         byte = lane_value(raw, lane)
                         if byte is None:
                             issue(ch, "unknown", signal=ch+"data", lane=lane)
-                            unknown = True
+                            unknown.add("r" if ch in ("r", "ar") else "b")
                             break
                         payload |= byte << (8*lane)
                         mask ^= bit
@@ -200,8 +207,7 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     else:
                         held[ch] = fields
             if unknown:
-                clear()
-                continue
+                clear(unknown)
 
             # Only older handshakes can authorize a response at this edge.
             for ch,kind in (("r","reads"),("b","writes")):

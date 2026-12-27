@@ -36,7 +36,18 @@ def compare_port(name, old, new, left, right, strict):
     incomplete = bool(old["open_packet"] or new["open_packet"] or old["pending"] or new["pending"] or a["unknown"] or b["unknown"] or not a["beats"] or not b["beats"])
     failed = (incomplete or growth or mismatch or rates[1] < rates[0] or
               waits[1] > waits[0] or (strict and timing))
-    confirmed = bool(mismatch or (strict and timing) or any(k != "unknown" for k in growth))
+    # An interrupted capture can lose a transaction and shift every later ordinal.
+    gaps = [db.execute("SELECT min(edge) FROM boundaries WHERE stream=? AND reason='unknown'",
+                       (name,)).fetchone()[0] for db in (left, right)]
+
+    def before_gaps(edges):
+        return all(gap is None or (edge is not None and edge < gap)
+                   for gap, edge in zip(gaps, edges))
+
+    confirmed = bool((mismatch and before_gaps([mismatch[k] and mismatch[k]["edge"]
+                                                for k in ("baseline", "current")]))
+                     or (strict and timing and before_gaps(timing["edges"]))
+                     or any(k != "unknown" for k in growth))
     return dict(name=name, passed=not failed, incomplete=incomplete, confirmed=confirmed,
                 beats=[a["beats"],b["beats"]], bytes_per_cycle=rates, peak_stall=waits,
                 increased_findings=growth, first_timing_change=timing, first_mismatch=mismatch)
