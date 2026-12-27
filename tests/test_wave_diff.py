@@ -117,3 +117,51 @@ class FirstDivergence(unittest.TestCase):
         write_vcd(self.new, [idle, beat])
         self.assertIsNone(self.result(code=0)["first_divergence"])
         self.assertIsNone(json.loads(self.run_diff("--strict-timing", "--json"))["first_divergence"])
+
+    def test_neighbors_and_opt_out(self):
+        words = [(1,1,1,1,15,i) for i in range(7)]
+        write_vcd(self.old, words)
+        words[3] = (1,1,1,1,15,99)
+        write_vcd(self.new, words)
+        site, = self.result()["first_divergence"]["sites"]
+        for side in ("baseline", "current"):
+            nearby = site["context"][side]
+            self.assertEqual([r["beat"] for r in nearby["before"]], [2,3])
+            self.assertEqual([r["beat"] for r in nearby["after"]], [5,6])
+        self.assertIn("after beat 5", self.run_diff())
+        self.assertNotIn("after beat", self.run_diff("--context", "0"))
+        report = json.loads(self.run_diff("--json", "--context", "0"))
+        self.assertNotIn("context", report["streams"][0]["first_mismatch"])
+
+    def test_context_boundaries(self):
+        beat = (1,1,1,1,15,1)
+        reset = (0,0,0,0,0,0)
+        words = [beat, reset, beat, beat, beat, beat]
+        write_vcd(self.old, words)
+        words[2] = (1,1,1,1,15,9)
+        write_vcd(self.new, words)
+        raw = self.new.read_text(encoding="ascii")
+        self.new.write_text(raw.replace("#40 0! 1R 1a", "#40 0! 1R xa"), encoding="ascii")
+        site, = self.result()["first_divergence"]["sites"]
+        for side in ("baseline", "current"):
+            self.assertFalse(site["context"][side]["before"])
+        self.assertEqual([r["edge"] for r in site["context"]["current"]["after"]], [4])
+        self.assertEqual([r["edge"] for r in site["context"]["baseline"]["after"]], [4,5])
+
+    def test_context_missing_tail(self):
+        beat = (1,1,1,1,15,1)
+        write_vcd(self.old, [beat]*4)
+        write_vcd(self.new, [beat]*2)
+        report = self.result()
+        self.assertIsNone(report["first_divergence"])
+        context = report["streams"][0]["first_mismatch"]["context"]
+        self.assertEqual([r["beat"] for r in context["current"]["before"]], [1,2])
+        self.assertEqual(context["current"]["after"], [])
+        self.assertEqual([r["beat"] for r in context["baseline"]["after"]], [4])
+
+    def test_context_limit(self):
+        from contextlib import redirect_stderr
+        for bad in ("-1", "33"):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                self.run_diff("--context", bad)
+            self.assertEqual(error.exception.code, 2)

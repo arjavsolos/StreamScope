@@ -10,7 +10,26 @@ from .pipeline import FIELDS, byte_changes, evidence, rows
 from .transactions import record
 
 
-def compare_port(name, old, new, left, right, strict):
+def neighbors(db, name, beat, center, radius):
+    """Read bounded ordinal neighbors within the same uninterrupted segment."""
+    edge = center["edge"] if center else db.execute("SELECT edges FROM capture").fetchone()[0]
+    lower = db.execute("SELECT max(edge) FROM boundaries WHERE stream=? AND edge<=?",
+                       (name, edge)).fetchone()[0] or 0
+    upper = db.execute("SELECT min(edge) FROM boundaries WHERE stream=? AND edge>?",
+                       (name, edge)).fetchone()[0]
+    result = dict(before=[], after=[])
+    cursor = db.execute(
+        "SELECT beat,packet,edge,tick,wait,data,keep,strb,last,tid,dest,user "
+        "FROM beats WHERE stream=? AND beat BETWEEN ? AND ? ORDER BY beat",
+        (name, max(1, beat-radius), beat+radius))
+    for row in cursor:
+        if row[0] == beat or row[2] <= lower or (upper is not None and row[2] >= upper):
+            continue
+        result["before" if row[0] < beat else "after"].append(evidence(row))
+    return result
+
+
+def compare_port(name, old, new, left, right, strict, context=2):
     if not old or not new or old["width"] != new["width"]:
         return dict(name=name, passed=False, error="Interface added, missing or resized")
     if old["signals"] != new["signals"]:
@@ -48,6 +67,12 @@ def compare_port(name, old, new, left, right, strict):
         baseline, current = mismatch["baseline"], mismatch["current"]
         mismatch["confirmed"] = before_gaps([baseline and baseline["edge"],
                                              current and current["edge"]])
+        if context:
+            beat = (baseline or current)["beat"]
+            mismatch["context"] = {
+                "baseline": neighbors(left, name, beat, baseline, context),
+                "current": neighbors(right, name, beat, current, context),
+            }
         if baseline and current and "data" in mismatch["fields"]:
             mismatch["bytes"] = byte_changes(baseline, current)
     confirmed = bool((mismatch and mismatch["confirmed"])
@@ -74,6 +99,8 @@ def first_divergence(results):
 
 
 def run(args):
+    if not 0 <= args.context <= 32:
+        raise ValueError("--context must be between 0 and 32")
     mapping = json.loads(args.map.read_text(encoding="utf-8")) if args.map else None
 
     def capture(path, writer):
@@ -86,7 +113,7 @@ def run(args):
         old = capture(args.baseline, left)
         new = capture(args.current, right)
         results = [compare_port(name, old.get(name), new.get(name), left.db, right.db,
-                                args.strict_timing) for name in sorted(old.keys() | new.keys())]
+                                args.strict_timing, args.context) for name in sorted(old.keys() | new.keys())]
     passed = all(p["passed"] for p in results)
     status = verdict(any(not p["passed"] and (p.get("confirmed") or not p.get("incomplete")) for p in results), not passed)
     first = first_divergence(results)
@@ -130,4 +157,9 @@ def run(args):
                     else:
                         print("   ", side, "beat", row["beat"], "edge", row["edge"],
                               "tick", row["tick"], *(f"{k}={row[k]}" for k in issue["fields"] if k in row))
+                    if "context" in issue:
+                        for direction, nearby in issue["context"][side].items():
+                            for item in nearby:
+                                print("     ", direction, "beat", item["beat"], "edge", item["edge"],
+                                      "data", item["data"], "LAST", item["last"], "wait", item["wait"])
     return int(not passed)

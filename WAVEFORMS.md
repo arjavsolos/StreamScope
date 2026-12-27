@@ -377,6 +377,7 @@ investigation lead. It does not prove causation or affect strict exit codes.
 ```sh
 python -m streamscope diff clean.vcd failing.vcd
 python -m streamscope diff clean.vcd failing.vcd --strict-timing --json
+python -m streamscope diff clean.vcd failing.vcd --context 4
 ```
 
 Use identical stimuli, clock domains, reset schedules, capture lengths and
@@ -398,6 +399,19 @@ exists. Check `verdict` separately. Count differences, timing changes,
 and uncertain alignment after unknown samples remain in `streams`.
 A mismatch identifies where to inspect the waveform. It cannot establish
 which RTL block caused the change.
+
+For each interface with a transfer mismatch, `--context N` shows up to
+N accepted beats before and after the first mismatch in each capture.
+The default is 2, the maximum is 32, and 0 omits neighboring data.
+In JSON, look under `first_mismatch.context.baseline` and
+`first_mismatch.context.current` for the `before` and `after` lists.
+The mismatching beat itself remains in the original baseline/current fields.
+For a missing tail, the shorter capture shows only preceding transfers.
+
+Each side stops at its own reset or unknown sample. Neighboring rows
+are observations in local transfer order. After a drop or insertion,
+equal beat numbers may represent different transactions. Context
+does not affect verdicts. Reports can expose additional payload data.
 
 Each interface is aligned by accepted beat number through the first
 mismatch. A missing or inserted beat can look like changed data. The

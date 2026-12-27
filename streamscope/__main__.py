@@ -57,6 +57,8 @@ def main(argv=None):
     reset.add_argument("--reset-n")
     reset.add_argument("--no-reset", action="store_true")
     waves.add_argument("--json", action="store_true")
+    waves.add_argument("--context", type=int, default=2, metavar="N",
+                       help="Nearby transfers on each side of a mismatch (0-32, default 2)")
     waves.add_argument("--strict-timing", action="store_true")
     diff = sub.add_parser("compare", help="Gate a comparable workload against a baseline")
     diff.add_argument("baseline", type=Path)
