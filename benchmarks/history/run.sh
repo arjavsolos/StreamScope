@@ -14,18 +14,23 @@ while read -r hash variant url; do
     echo "$hash  $path" | sha256sum -c -
 done < benchmarks/history/sources.lock
 
-for project in pulp axis; do
+for project in adapter pulp axis; do
     for version in before after; do
         dir=$root/$project-$version
+        bench=benchmarks/history/bench.sv
         if [[ $project == pulp ]]; then
             args=(-Wno-WIDTHEXPAND -DPULP -DCOMMON_CELLS_ASSERTS_OFF -I"$dir/include" "$dir/src/cc_passthrough_stream_fifo.sv")
             cases=(empty full)
+        elif [[ $project == adapter ]]; then
+            bench=benchmarks/history/adapter.sv
+            args=(-Wno-WIDTHEXPAND "$dir/rtl/axis_adapter.v")
+            cases=(keep)
         else
             args=(-Wno-WIDTHTRUNC "$dir/rtl/axis_fifo.v")
             cases=(pause)
         fi
         "$v" --binary --trace --timing -j 3 --top-module bench --Mdir "$dir/obj" \
-            benchmarks/history/bench.sv "${args[@]}" >"$dir/build.log"
+            "$bench" "${args[@]}" >"$dir/build.log"
         for scenario in "${cases[@]}"; do
             (cd "$dir" && obj/Vbench "+$version" "+$scenario" && mv trace.vcd "$scenario.vcd")
         done

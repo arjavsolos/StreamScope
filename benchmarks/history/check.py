@@ -26,7 +26,18 @@ def check(project, version, scenario):
     problem = link["first_problem"]
     if source["counts"] or source["stats"]["beats"] != 8:
         raise RuntimeError(f"{wave}: invalid stimulus {source}")
-    if version == "after":
+    if scenario == "keep":
+        ok = (link["unit"] == "bytes" and sink["stats"]["beats"] == 4
+              and not sink["counts"])
+        if version == "after":
+            ok = (ok and not problem and link["matched"] == 8 and link["pending"] == 0
+                  and link["matched_packets"] == 1 and sink["stats"]["bytes"] == 8)
+        else:
+            ok = (ok and problem and problem["reason"].startswith("Packet length mismatch")
+                  and problem["edge"] == 13 and problem["output_keep"] == 0
+                  and problem["expected"] == 0x41 and problem["actual"] == "TLAST"
+                  and problem["byte_offset"] == 0 and sink["stats"]["bytes"] == 0)
+    elif version == "after":
         ok = (not problem and link["matched"] == 8 and link["pending"] == 0
               and sink["stats"]["beats"] == 8 and not sink["counts"])
     elif scenario == "empty":
@@ -45,6 +56,7 @@ def check(project, version, scenario):
 
 
 if __name__ == "__main__":
-    for name, case in (("pulp", "empty"), ("pulp", "full"), ("axis", "pause")):
+    for name, case in (("pulp", "empty"), ("pulp", "full"), ("axis", "pause"),
+                       ("adapter", "keep")):
         for revision in ("before", "after"):
             check(name, revision, case)
