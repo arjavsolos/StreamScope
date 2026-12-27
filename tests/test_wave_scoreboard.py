@@ -85,3 +85,28 @@ class Scoreboard(unittest.TestCase):
                                 self.assertEqual(issue["source_edge"], src[pos])
                                 self.assertEqual(issue["expected"]["tdata"], words[pos])
                                 self.assertEqual(issue["actual"]["tdata"], output[pos])
+
+    def test_capacity_is_not_corruption(self):
+        with tempfile.TemporaryDirectory() as root:
+            wave = Path(root) / "capacity.vcd"
+            words = [1, 2, 3, 4]
+            for width, inputs in ((8, words), (16, [0x0201, 0x0403])):
+                with self.subTest(width=width):
+                    text, _ = waveform(width, inputs, words, random.Random(4))
+                    text = text.replace(f"wire {width} f", "wire 8 f")
+                    wave.write_text(text, encoding="ascii")
+                    short = analyze(wave, track=[(SOURCE, SINK)], depth=3)
+                    self.assertEqual(short["verdict"], "INCONCLUSIVE")
+                    problem = short["paths"][0]["first_problem"]
+                    self.assertIn("depth exceeded", problem["reason"].lower())
+                    self.assertIn("--depth", problem["hint"])
+                    exact = analyze(wave, track=[(SOURCE, SINK)], depth=4)
+                    self.assertEqual(exact["verdict"], "PASS")
+                    self.assertEqual(exact["paths"][0]["matched"], 4)
+                    # The sink violates VALID stability after tracking stopped.
+                    wave.write_text(text + "#10000 0! 1d 0e #10005 1! "
+                                    "#10010 0! 0d #10015 1!", encoding="ascii")
+                    bad = analyze(wave, track=[(SOURCE, SINK)], depth=3)
+                    self.assertEqual(bad["verdict"], "FAIL")
+                    counts = {s["name"]: s["counts"] for s in bad["streams"]}
+                    self.assertEqual(counts[SINK], {"withdrawn": 1})

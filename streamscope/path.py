@@ -11,6 +11,7 @@ class Tracker:
         self.matches = self.total = self.peak = self.flushed = 0
         self.low = self.high = None
         self.problem = None
+        self.interrupted = False
 
     def step(self, edge, reset, src, dst):
         if self.problem:
@@ -20,6 +21,7 @@ class Tracker:
             self.queue.clear()
             return
         if reset is None or src is None or dst is None:
+            self.interrupted = True
             self.problem = dict(edge=edge, reason="Unknown sample interrupted comparison")
             return
         if src:
@@ -40,6 +42,7 @@ class Tracker:
             self.total += delay
         self.peak = max(self.peak,len(self.queue))
         if self.peak > self.depth:
+            self.interrupted = True
             self.problem = dict(edge=edge,reason="Tracking depth exceeded")
 
     def report(self):
@@ -110,6 +113,7 @@ class ByteTracker(Tracker):
             self.total += delay
         self.peak = max(self.peak,len(self.queue))
         if self.peak > self.depth:
+            self.interrupted = True
             self.problem = dict(edge=edge,reason="Byte tracking depth exceeded")
 
     def report(self):

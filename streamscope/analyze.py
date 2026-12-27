@@ -314,9 +314,9 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             streams.append(stream)
         failed = any(s["verdict"] == "FAIL" for s in streams)
         incomplete = any(s["verdict"] == "INCONCLUSIVE" for s in streams)
-        for link in paths:
+        for tracker, link in zip(trackers, paths):
             issue = link["first_problem"]
-            if issue and "Unknown" not in issue["reason"]:
+            if issue and not tracker.interrupted:
                 failed = True
             incomplete |= bool(issue or link["pending"] or link.get("incomplete_input"))
         return dict(scale=v.scale, edges=edges, clock=clock_name, verdict=verdict(failed, incomplete),
