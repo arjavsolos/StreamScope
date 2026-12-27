@@ -12,6 +12,7 @@ python3 -m pip install --no-deps --no-build-isolation --target "$work/package" .
     PYTHONPATH="$work/package" python3 -m streamscope quickstart
 )
 CHECK_FST=1 bash tests/check_wave.sh --rtl
+bash benchmarks/history/run.sh
 for suite in register zipcpu axil_ram axi_ram gpio apb_cdc; do
     bash "benchmarks/$suite/run.sh"
 done
