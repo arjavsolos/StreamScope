@@ -142,7 +142,7 @@ class Analysis(unittest.TestCase):
         gz.write_bytes(gzip.compress(self.path.read_bytes()))
         out = self.path.with_suffix(".json")
         self.assertEqual(main(["analyze", str(gz), "--strict", "--no-html", "--json", str(out)]),1)
-        self.assertEqual(json.loads(out.read_text())["edges"],2)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["edges"],2)
         self.assertEqual(main(["list", str(gz)]),0)
 
     def test_demo_matches_recorded_hardware(self):
@@ -170,7 +170,7 @@ class Analysis(unittest.TestCase):
         self.run_trace(["","0a"])
         html = self.path.with_suffix(".html")
         main(["analyze", str(self.path), "--html",str(html)])
-        self.assertIn("withdrawn",html.read_text())
+        self.assertIn("withdrawn",html.read_text(encoding="utf-8"))
         self.assertNotIn("</script><b>",render({"name":"</script><b>"}))
         self.assertIn('"18446744073709551615"',render({"word":2**64-1}))
 
