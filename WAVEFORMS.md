@@ -136,6 +136,8 @@ streamscope compare baseline.json current.json --allow-drop 2 --allow-stall-grow
 
 The coverage panel counts observed traffic patterns including idle, transfer, back_to_back, stall, stall_release and multi_stall. The last counts runs that reach two cycles. LAST enables last and stalled_last. KEEP enables partial. A hit records stimulus, even if the beat has another error. Require bins only where supported.
 
+Compare also gates tracked paths. Both reports must use the same source, sink and transformation and have no pending or failed path checks. When neither report tracks paths, compare covers interface metrics only. Use diff to check transfer contents across captures.
+
 Compare reports from the same workload, clock, reset, interface set and thresholds. Growth budgets are utilization percentage points and additional consecutive stall cycles. Added or missing interfaces, width changes, unknown cycles, pending offers and an increase in any individual finding category also fail comparison. Always use strict analysis as well when no findings are acceptable.
 
 ### Generate assertions
@@ -263,6 +265,8 @@ masks, LAST and sidebands. Peak latency is measured between handshakes in
 clock cycles through the first failure per link. The optional budget applies
 to each link separately. Exit 0 means all matched, 1 means divergence or
 latency failure, and 2 indicates invalid input (including an empty stage).
+
+New databases record exact signal aliases. Pipeline rejects repeated pin sets even when stage names differ. Rebuild older databases to enable this check. The workspace counts distinct interfaces, while transaction rows retain aliases.
 
 Use same-clock transparent stages with identical fields and a drained
 capture. Rebuild older databases with analyze --db using a fresh output path.
@@ -488,7 +492,7 @@ writes. Response VALID requires previously accepted requests. Early offers
 are counted per edge. For completed transactions, cycles run from the last
 required request handshake to the response handshake, including response
 backpressure. Disabled WSTRB lanes read as zero. Reset clears pending state.
-Unknown active samples interrupt tracking and can cause later unmatched
+Unknown active samples interrupt the affected read or write direction and can cause later unmatched
 responses. A partial capture can also produce unmatched responses.
 
 - `--strict` fails on findings, unfinished traffic or zero active samples.
@@ -563,7 +567,7 @@ semantics remain outside coverage.
   position, transfer size, FIXED length, WRAP length and alignment,
   reserved burst encoding and INCR crossings of 4 KiB. After a malformed
   LAST, observed boundaries drive recovery. Later findings can cascade.
-- Reset and unknown active metadata flush tracking. Use --strict for
+- Reset flushes all tracking. Unknown active metadata interrupts the affected direction. Use --strict for
   findings, --require-drained for truncated requests or held offers,
   and --fail-on-error for matched SLVERR or DECERR beats. The depth
   budget applies separately to outstanding reads, writes and unpaired

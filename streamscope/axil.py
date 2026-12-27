@@ -101,9 +101,14 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100, depth=
                     if not valid:
                         issue(ch,"withdrawn")
                     elif payload != held[ch]:
-                        issue(ch,"changed",changes={k:[held[ch][k],v] for k,v in payload.items()
-                                                    if held[ch][k]!=v})
+                        changes = {k: [held[ch][k], v] for k, v in payload.items()
+                                   if v is not None and held[ch][k] is not None and held[ch][k] != v}
+                        if changes:
+                            issue(ch, "changed", changes=changes)
                 if valid and not ready:
+                    # Keep known stalled data across an uncertain intermediate sample.
+                    if ch == "r" and payload["rdata"] is None and ch in held:
+                        payload["rdata"] = held[ch]["rdata"]
                     held[ch] = payload
                 else:
                     held.pop(ch,None)

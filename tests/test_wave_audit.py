@@ -81,3 +81,63 @@ class Audit(unittest.TestCase):
                     result = bus.inspect(path)
                     self.assertEqual(result["counts"], {"unknown": 1})
                     self.assertEqual(result["stats"]["reads" if read else "writes"], 1)
+
+    def test_uncertain_apb_completion(self):
+        import test_wave_apb
+        fixture = test_wave_apb.APB()
+        for value in "xz":
+            report = fixture.trace("", "1b "+value+"c", "1c")
+            self.assertEqual(report["counts"], {"unknown ready": 1})
+            self.assertEqual(report["stats"]["writes"], 1)
+            report = fixture.trace("", "1b "+value+"c", "0a", "1a 1b 1c")
+            self.assertEqual(report["counts"]["access without setup"], 1)
+
+    def test_axil_uncertain_data(self):
+        fixture = test_wave_axil.Lite()
+        self.addCleanup(fixture.doCleanups)
+        for values, changed in [([123, 255], 0), ([255, 123], 0), ([123, 255, 124], 1)]:
+            wave = fixture.trace(dict(arvalid=1), *[
+                dict(rvalid=1, rdata=value, rready=int(i == len(values)-1))
+                for i, value in enumerate(values)])
+            wave.write_text(wave.read_text(encoding="ascii").replace(
+                "b11111111 rdata", "bx rdata"), encoding="ascii")
+            result = axil.inspect(wave)
+            self.assertEqual(result["counts"].get("changed", 0), changed)
+            self.assertEqual(result["counts"]["unknown"], 1)
+            self.assertEqual(result["stats"]["reads"], 1)
+
+    def test_alias_and_regression(self):
+        from streamscope.app import inspect_wave
+        from streamscope.regression import compare
+        from streamscope.pipeline import inspect_path
+        from types import SimpleNamespace
+        source, alias, sink = "top.m_axis", "top.copy", "top.sink"
+        wave = self.trace("1b")
+        pins = [line for line in HEADER.splitlines() if "m_axis_" in line]
+        extra = "\n".join(pins).replace("m_axis_", "copy_") + "\n"
+        extra += "\n".join(pins).replace("m_axis_", "sink_").replace("32 c ", "32 z ")
+        wave.write_text(wave.read_text(encoding="ascii").replace(
+            "$upscope", extra+"\n$upscope").replace("#0 0!", "#0 0! b0 z"), encoding="ascii")
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            analyze(wave, track=[(source, alias)])
+        with redirect_stdout(io.StringIO()):
+            data = inspect_wave(self.root, wave, {})
+        self.assertEqual((data["aliases"], data["total"], data["rows"]), (1, 2, 3))
+        self.assertEqual(analyze(wave)["reset"], ["top.reset_n"])
+        with self.assertRaisesRegex(ValueError, "aliases"):
+            inspect_path(SimpleNamespace(stages=[source, alias], max_latency=None,
+                                         database=self.root/"run.db", strict=True, html=None))
+        baseline, current = self.root/"baseline", self.root/"current"
+        def save(path, track):
+            path.write_text(json.dumps(analyze(wave, track=track)), encoding="utf-8")
+        track = [(source, sink)]
+        save(baseline, track)
+        save(current, track)
+        with redirect_stdout(io.StringIO()):
+            self.assertFalse(compare(baseline, current))
+            save(current, [])
+            self.assertTrue(compare(baseline, current))
+            wave.write_text(wave.read_text(encoding="ascii").replace("b0 z", "b1 z"),
+                            encoding="ascii")
+            save(current, track)
+            self.assertIn("failed or incomplete", compare(baseline, current)[0])

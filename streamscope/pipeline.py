@@ -202,6 +202,14 @@ def inspect_path(args, window=None):
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not {"interfaces", "boundaries"} <= tables:
             raise ValueError("Rebuild the database with analyze --db to record reset boundaries")
+        if "aliases" in tables:
+            aliases = dict(db.execute("SELECT stream, canonical FROM aliases"))
+            seen = {}
+            for stage in names:
+                primary = aliases.get(stage, stage)
+                if primary in seen:
+                    raise ValueError(f"{seen[primary]} and {stage} are aliases of the same stream")
+                seen[primary] = stage
         metadata = {}
         for name in names:
             metadata[name] = db.execute("SELECT width,pending FROM interfaces WHERE stream=?", (name,)).fetchone()

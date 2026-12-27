@@ -10,6 +10,7 @@ SCHEMA = """
 CREATE TABLE capture(scale TEXT, clock TEXT, edges INTEGER);
 CREATE TABLE findings(stream TEXT PRIMARY KEY, counts TEXT);
 CREATE TABLE interfaces(stream TEXT PRIMARY KEY, width INTEGER, pending INTEGER);
+CREATE TABLE aliases(stream TEXT PRIMARY KEY, canonical TEXT NOT NULL);
 CREATE TABLE boundaries(stream TEXT, edge INTEGER, reason TEXT, PRIMARY KEY(stream,edge)) WITHOUT ROWID;
 CREATE TABLE beats(
     stream TEXT, beat INTEGER, packet INTEGER, edge INTEGER, tick TEXT,

@@ -79,7 +79,8 @@ def inspect_wave(root, wave, options):
                               [(p["name"], json.dumps(p["counts"])) for p in result["streams"]])
 
     ports = result["streams"]
-    total = sum(p["stats"]["beats"] for p in ports)
+    distinct = [p for p in ports if "alias_of" not in p]
+    total = sum(p["stats"]["beats"] for p in distinct)
     reports = {"Diagnostics": render(result)}
     table = root/"transactions.html"
     main(["transactions", str(db), "--limit", "50000", "--html", str(table)])
@@ -94,8 +95,9 @@ def inspect_wave(root, wave, options):
     states = (result["verdict"], pipeline_verdict)
     overall = next(state for state in ("FAIL", "INCONCLUSIVE", "PASS") if state in states)
     return dict(verdict=overall, interface_verdict=result["verdict"], pipeline_verdict=pipeline_verdict,
-                reports=reports, stages=stages, ports=[p["name"] for p in ports], total=total,
-                edges=result["edges"], findings=sum(sum(p["counts"].values()) for p in ports))
+                reports=reports, stages=stages, ports=[p["name"] for p in distinct],
+                aliases=len(ports)-len(distinct), rows=sum(p["stats"]["beats"] for p in ports), total=total,
+                edges=result["edges"], findings=sum(sum(p["counts"].values()) for p in distinct))
 
 
 class Handler(BaseHTTPRequestHandler):

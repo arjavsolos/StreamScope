@@ -27,14 +27,37 @@ def read_report(path):
         schema = (width, entry["signals"], entry["reset_schedule"])
         result[name] = (schema,100*(stats["beats"]/stats["cycles"]),stats["longest"],
                         sum(counts), stats["unknown"], entry["counts"], entry["pending"] or entry["open_packet"])
-    return result
+    paths = data.get("paths", [])
+    if not isinstance(paths, list):
+        raise ValueError("Invalid tracked paths")
+    tracked = {}
+    for link in paths:
+        if not isinstance(link, dict):
+            raise ValueError("Invalid tracked path")
+        key = (link.get("source"), link.get("sink"), link.get("transform", ""))
+        if (not all(isinstance(k, str) for k in key) or key[0] not in result
+                or key[1] not in result or type(link.get("pending")) is not int
+                or link["pending"] < 0 or "first_problem" not in link):
+            raise ValueError("Invalid tracked path evidence")
+        incomplete = link["pending"] or link.get("incomplete_input")
+        tracked[key] = bool(tracked.get(key) or link["first_problem"] is not None or incomplete)
+    return result, tracked
 
 
 def compare(before, after, drop=0, growth=0):
     if not math.isfinite(drop) or not 0<=drop<=100 or growth<0:
         raise ValueError("Invalid regression budget")
-    base, now = read_report(before), read_report(after)
+    base, old_paths = read_report(before)
+    now, new_paths = read_report(after)
     failures = []
+    if not old_paths and not new_paths:
+        print("Interface metrics only. Use diff for transfer contents.")
+    for key in sorted(old_paths.keys() | new_paths.keys()):
+        label = f"{key[0]} → {key[1]}"
+        if key not in old_paths or key not in new_paths:
+            failures.append(f"{label} tracked path configuration changed")
+        elif old_paths[key] or new_paths[key]:
+            failures.append(f"{label} failed or incomplete tracked path in baseline or current run")
     for name in sorted(base.keys() | now.keys()):
         if name not in base or name not in now or base[name][0]!=now[name][0]:
             failures.append(f"{name} interface, signal widths or reset schedule changed")

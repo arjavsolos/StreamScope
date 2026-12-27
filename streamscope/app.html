@@ -82,7 +82,7 @@ iframe{display:block;width:100%;height:calc(100dvh - 210px);min-height:520px;bor
 const $=id=>document.getElementById(id);
 let source, stages=[], busy=false, url, current;
 function summary(data){
- $('status').textContent=data.reports.Memory?source.name+' · '+data.total+' completed bursts · '+data.findings+' findings recorded':[source==='pipeline'?'Pipeline demo':source?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers'+(data.total>50000?' (table shows first 50,000)':'')].join(' · ');
+ $('status').textContent=data.reports.Memory?source.name+' · '+data.total+' completed bursts · '+data.findings+' findings recorded':[source==='pipeline'?'Pipeline demo':source?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers across distinct interfaces'+(data.aliases?' · '+data.aliases+' aliases excluded from totals':'')+(data.rows>50000?' (table shows first 50,000 rows)':'')].join(' · ');
  $('status').dataset.state=data.verdict;
  $('status').textContent=data.verdict+' · '+(data.pipeline_verdict?'Path '+data.pipeline_verdict+' · Interfaces '+data.interface_verdict+' · ':'')+$('status').textContent;
 }

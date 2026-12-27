@@ -240,6 +240,20 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         selected = [p for n,p in ports.items() if not interfaces or n in interfaces]
         if packet_size and any("tlast" not in p.pins for p in selected):
             raise ValueError("Packet size requires TLAST")
+        # Compare pin identities, not coincident values. Prefer short top-level paths.
+        canonical = {}
+        port_aliases = {}
+        for port in sorted(selected, key=lambda p: (p.name.count("."), len(p.name), p.name)):
+            signature = tuple(sorted(port.pins.items()))
+            primary = canonical.setdefault(signature, port.name)
+            if primary != port.name:
+                port_aliases[port.name] = primary
+        if writer:
+            writer.db.executemany("INSERT INTO aliases VALUES(?,?)", port_aliases.items())
+        for path_spec in (*track, *transforms):
+            src, dst = path_spec[:2]
+            if port_aliases.get(src, src) == port_aliases.get(dst, dst) and src != dst:
+                raise ValueError(f"{src} and {dst} are aliases of the same stream")
         monitors = [Monitor(p,limit,stall_limit,packet_size) for p in selected]
         from .pressure import Pressure
         trace = Pressure(pressure, monitors, limit) if pressure else None
@@ -312,6 +326,8 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         streams = []
         for m in monitors:
             stream = m.report(clock_mhz)
+            if m.port.name in port_aliases:
+                stream["alias_of"] = port_aliases[m.port.name]
             stream["signals"] = {key:v.widths[code] for key,code in m.port.pins.items()}
             stream["reset_schedule"] = reset_schedule.hexdigest() if rst else None
             stream["open_packet"] = bool("tlast" in m.port.pins and m.length)

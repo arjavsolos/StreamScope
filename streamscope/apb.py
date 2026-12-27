@@ -34,6 +34,7 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100):
         stats = dict.fromkeys(("active","reads","writes","waits","longest","slave_errors"),0)
         counts,events,transactions = Counter(),[],[]
         pending = None
+        uncertain_phase = False
         wait = 0
         edge = 0
 
@@ -47,14 +48,17 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100):
                 if state.get(rst)!="0":
                     issue("unknown reset")
                 pending = None
+                uncertain_phase = False
                 continue
             stats["active"] += 1
             f = {k:value(state.get(c,"x")) for k,c in pins.items()}
             if f["psel"] is None:
                 issue("unknown select")
+                uncertain_phase = True
                 pending = None
                 continue
             if not f["psel"]:
+                uncertain_phase = False
                 if pending is not None:
                     issue("select dropped before completion")
                 pending = None
@@ -65,22 +69,27 @@ def inspect(path, *, interface=None, clock=None, reset_n=None, limit=100):
             offer = (f["paddr"],f["pwrite"],f["pwdata"] if f["pwrite"] else 0)
             if None in offer or f["penable"] is None:
                 issue("unknown request")
+                uncertain_phase = True
                 pending = None
                 continue
             if not f["penable"]:
+                uncertain_phase = False
                 if pending is not None:
                     issue("setup repeated before completion")
                 pending = offer
                 wait = 0
                 continue
             if pending is None:
-                issue("access without setup")
+                if not uncertain_phase:
+                    issue("access without setup")
                 pending,wait = offer,0
             elif pending != offer:
                 issue("request changed during access")
                 pending = offer
+            uncertain_phase = False
             if f["pready"] is None:
                 issue("unknown ready")
+                uncertain_phase = True
                 pending = None
             elif not f["pready"]:
                 wait += 1
