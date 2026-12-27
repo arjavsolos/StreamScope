@@ -392,6 +392,16 @@ tied at that edge are shown. For example, a change from `0x12340005` to
 significant byte. Only lanes enabled by KEEP and STRB on both sides
 contribute to the byte list.
 
+For confirmed data mismatches, `changed_bits.rising` lists TDATA bits
+that changed from 0 in the baseline to 1 in the current capture.
+`changed_bits.falling` lists the reverse. Indices start at bit 0 of
+the least significant byte. For example, the change above sets bit 8.
+The terminal shows up to 16 indices per direction per interface.
+Use `--json` for all indices. Empty lists mean that no jointly enabled
+data bits differ. Uncertain alignment and missing beats omit this field.
+These differences compare accepted words across runs, not transitions
+between adjacent clock edges.
+
 In JSON, `first_divergence` contains `edge` and `sites`. Each site includes
 the interface name, both transfers, changed fields and, for data changes,
 the affected bytes. The field is null when no confirmed paired mismatch

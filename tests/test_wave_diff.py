@@ -165,3 +165,49 @@ class FirstDivergence(unittest.TestCase):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
                 self.run_diff("--context", bad)
             self.assertEqual(error.exception.code, 2)
+
+    def test_wide_bit_directions(self):
+        def capture(path, word, keep, strobe):
+            path.write_text(f"""$var wire 1 ! clk $end
+$var wire 1 v in_tvalid $end
+$var wire 1 r in_tready $end
+$var wire 512 d in_tdata $end
+$var wire 64 k in_tkeep $end
+$var wire 64 s in_tstrb $end
+$enddefinitions $end
+#0 0! 1v 1r b{word:b} d b{keep:b} k b{strobe:b} s
+#5 1!
+""", encoding="ascii")
+        full = (1 << 64) - 1
+        capture(self.old, (1 << 510) | 0xffff81, full, full)
+        capture(self.new, (1 << 511) | 0x42, full ^ 2, full ^ 6)
+        expected = dict(rising=[1, 6, 511], falling=[0, 7, 510])
+        report = self.result()
+        self.assertEqual(report["first_divergence"]["sites"][0]["changed_bits"], expected)
+        self.assertEqual(report["streams"][0]["first_mismatch"]["changed_bits"], expected)
+        self.assertIn("TDATA 0 → 1: 1, 6, 511", self.run_diff("--context", "0"))
+
+    def test_mask_change_only(self):
+        write_vcd(self.old, [(1,1,1,1,15,0xff00)])
+        write_vcd(self.new, [(1,1,1,1,1,0)])
+        site, = self.result()["first_divergence"]["sites"]
+        self.assertEqual(site["changed_bits"], dict(rising=[], falling=[]))
+        self.assertIn("No differing bits", self.run_diff())
+
+    def test_dense_bit_list(self):
+        write_vcd(self.old, [(1,1,1,1,15,0)])
+        write_vcd(self.new, [(1,1,1,1,15,0xffffffff)])
+        site, = self.result()["first_divergence"]["sites"]
+        self.assertEqual(site["changed_bits"]["rising"], list(range(32)))
+        self.assertIn("(+16 more)", self.run_diff())
+
+    def test_uncertain_bits_omitted(self):
+        beat = (1,1,1,1,15,1)
+        write_vcd(self.old, [beat, beat])
+        write_vcd(self.new, [beat, (1,1,1,1,15,2)])
+        raw = self.new.read_text(encoding="ascii").replace("1b ", "xb ", 1)
+        self.new.write_text(raw, encoding="ascii")
+        issue = self.result()["streams"][0]["first_mismatch"]
+        self.assertIn("data", issue["fields"])
+        self.assertFalse(issue["confirmed"])
+        self.assertNotIn("changed_bits", issue)

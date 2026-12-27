@@ -10,6 +10,19 @@ from .pipeline import FIELDS, byte_changes, evidence, rows
 from .transactions import record
 
 
+def bit_changes(changes):
+    """Absolute TDATA indices from bytes enabled in both captures."""
+    bits = {"rising": [], "falling": []}
+    for change in changes:
+        before, after = change["expected"], change["actual"]
+        for offset in range(8):
+            mask = 1 << offset
+            if (before ^ after) & mask:
+                direction = "rising" if after & mask else "falling"
+                bits[direction].append(8 * change["lane"] + offset)
+    return bits
+
+
 def neighbors(db, name, beat, center, radius):
     """Read bounded ordinal neighbors within the same uninterrupted segment."""
     edge = center["edge"] if center else db.execute("SELECT edges FROM capture").fetchone()[0]
@@ -75,6 +88,8 @@ def compare_port(name, old, new, left, right, strict, context=2):
             }
         if baseline and current and "data" in mismatch["fields"]:
             mismatch["bytes"] = byte_changes(baseline, current)
+            if mismatch["confirmed"]:
+                mismatch["changed_bits"] = bit_changes(mismatch["bytes"])
     confirmed = bool((mismatch and mismatch["confirmed"])
                      or (strict and timing and before_gaps(timing["edges"]))
                      or any(k != "unknown" for k in growth))
@@ -150,6 +165,15 @@ def run(args):
             if issue:
                 print("  First mismatch in" if issue["confirmed"] else "  Uncertain alignment in",
                       ", ".join(issue["fields"]))
+                if "changed_bits" in issue:
+                    bits = issue["changed_bits"]
+                    if not any(bits.values()):
+                        print("   No differing bits in jointly enabled data lanes")
+                    for direction, label in (("rising", "0 → 1"), ("falling", "1 → 0")):
+                        indices = bits[direction]
+                        if indices:
+                            more = f" (+{len(indices)-16} more)" if len(indices) > 16 else ""
+                            print(f"   TDATA {label}: " + ", ".join(map(str, indices[:16])) + more)
                 for side in ("baseline", "current"):
                     row = issue[side]
                     if row is None:
