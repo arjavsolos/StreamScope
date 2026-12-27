@@ -384,6 +384,21 @@ interface names. Clock, reset, pin map and repeated --interface selections
 apply to both files. The command uses temporary local SQLite storage for
 both runs. Allow space for their accepted transfers and indexes.
 
+The text summary starts with the earliest confirmed mismatch between
+two accepted transfers, ordered by **current capture edge**. All interfaces
+tied at that edge are shown. For example, a change from `0x12340005` to
+`0x12340105` highlights lane 1 with XOR `0x01`. Lane 0 is the least
+significant byte. Only lanes enabled by KEEP and STRB on both sides
+contribute to the byte list.
+
+In JSON, `first_divergence` contains `edge` and `sites`. Each site includes
+the interface name, both transfers, changed fields and, for data changes,
+the affected bytes. The field is null when no confirmed paired mismatch
+exists. Check `verdict` separately. Count differences, timing changes,
+and uncertain alignment after unknown samples remain in `streams`.
+A mismatch identifies where to inspect the waveform. It cannot establish
+which RTL block caused the change.
+
 Each interface is aligned by accepted beat number through the first
 mismatch. A missing or inserted beat can look like changed data. The
 first timing change in the matching prefix compares rising edge number

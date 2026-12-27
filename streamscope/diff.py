@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from .analyze import analyze
 from .verdict import verdict
-from .pipeline import FIELDS, evidence, rows
+from .pipeline import FIELDS, byte_changes, evidence, rows
 from .transactions import record
 
 
@@ -44,13 +44,33 @@ def compare_port(name, old, new, left, right, strict):
         return all(gap is None or (edge is not None and edge < gap)
                    for gap, edge in zip(gaps, edges))
 
-    confirmed = bool((mismatch and before_gaps([mismatch[k] and mismatch[k]["edge"]
-                                                for k in ("baseline", "current")]))
+    if mismatch:
+        baseline, current = mismatch["baseline"], mismatch["current"]
+        mismatch["confirmed"] = before_gaps([baseline and baseline["edge"],
+                                             current and current["edge"]])
+        if baseline and current and "data" in mismatch["fields"]:
+            mismatch["bytes"] = byte_changes(baseline, current)
+    confirmed = bool((mismatch and mismatch["confirmed"])
                      or (strict and timing and before_gaps(timing["edges"]))
                      or any(k != "unknown" for k in growth))
     return dict(name=name, passed=not failed, incomplete=incomplete, confirmed=confirmed,
                 beats=[a["beats"],b["beats"]], bytes_per_cycle=rates, peak_stall=waits,
                 increased_findings=growth, first_timing_change=timing, first_mismatch=mismatch)
+
+
+def first_divergence(results):
+    """Earliest confirmed paired transfer mismatch, including simultaneous sites."""
+    first = None
+    for port in results:
+        issue = port.get("first_mismatch")
+        if not issue or not issue["confirmed"] or not issue["baseline"] or not issue["current"]:
+            continue
+        edge = issue["current"]["edge"]
+        if first is None or edge < first["edge"]:
+            first = dict(edge=edge, sites=[])
+        if edge == first["edge"]:
+            first["sites"].append(dict(name=port["name"], **issue))
+    return first
 
 
 def run(args):
@@ -69,9 +89,20 @@ def run(args):
                                 args.strict_timing) for name in sorted(old.keys() | new.keys())]
     passed = all(p["passed"] for p in results)
     status = verdict(any(not p["passed"] and (p.get("confirmed") or not p.get("incomplete")) for p in results), not passed)
+    first = first_divergence(results)
     if args.json:
-        print(json.dumps(dict(passed=passed, verdict=status, streams=results)))
+        print(json.dumps(dict(passed=passed, verdict=status, streams=results,
+                              first_divergence=first)))
     else:
+        if first:
+            print("First confirmed paired transfer mismatch at current edge", first["edge"])
+            for site in first["sites"]:
+                print(" ", site["name"], "beat", site["current"]["beat"],
+                      "baseline edge", site["baseline"]["edge"], "fields", ", ".join(site["fields"]))
+                for change in site.get("bytes", []):
+                    print(f"    lane {change['lane']}: 0x{change['expected']:02x} → "
+                          f"0x{change['actual']:02x} (XOR 0x{change['expected'] ^ change['actual']:02x})")
+
         for p in results:
             print("PASS" if p["passed"] else "INCONCLUSIVE" if p.get("incomplete") and not p.get("confirmed") else "FAIL", p["name"])
             if "error" in p:
@@ -90,7 +121,8 @@ def run(args):
                       "edges", timing["edges"], "wait cycles", timing["waits"])
             issue = p["first_mismatch"]
             if issue:
-                print("  First mismatch in", ", ".join(issue["fields"]))
+                print("  First mismatch in" if issue["confirmed"] else "  Uncertain alignment in",
+                      ", ".join(issue["fields"]))
                 for side in ("baseline", "current"):
                     row = issue[side]
                     if row is None:
