@@ -392,6 +392,16 @@ tied at that edge are shown. For example, a change from `0x12340005` to
 significant byte. Only lanes enabled by KEEP and STRB on both sides
 contribute to the byte list.
 
+For each confirmed paired mismatch, inspect `protocol.baseline` and
+`protocol.current` on the mismatch in JSON. Each window starts after the
+previous accepted transfer or most recent reset, whichever came later,
+and ends on the mismatched transfer. The first eight findings per side
+cover withdrawn VALID, changed controls or payload, and invalid byte
+qualifiers. Check `truncated` for omissions and `edges_before` for distance
+from acceptance (zero means the same edge). These observations establish
+timing only. A nearby finding may be unrelated to the mismatch.
+This evidence remains available with `--context 0`.
+
 For confirmed data mismatches, `changed_bits.rising` lists TDATA bits
 that changed from 0 in the baseline to 1 in the current capture.
 `changed_bits.falling` lists the reverse. Indices start at bit 0 of

@@ -67,6 +67,39 @@ class FirstDivergence(unittest.TestCase):
     def result(self, **kwargs):
         return json.loads(self.run_diff("--json", **kwargs))
 
+    def test_protocol_window(self):
+        stall = (1,1,0,0,15,1)
+        idle = (1,0,0,0,15,0)
+        beat = (1,1,1,1,15,2)
+        write_vcd(self.old, [stall, idle, beat])
+        write_vcd(self.new, [idle, stall, (1,1,1,1,15,3), stall, idle])
+        site, = json.loads(self.run_diff("--json", "--context", "0"))["first_divergence"]["sites"]
+        old, = site["protocol"]["baseline"]["findings"]
+        self.assertEqual((old["kind"], old["edges_before"], old["tick"]), ("withdrawn", 1, 15))
+        events = site["protocol"]["current"]["findings"]
+        self.assertEqual([(e["kind"], e["edges_before"]) for e in events],
+                         [("control", 0), ("payload", 0)])
+        self.assertIn("protocol payload at edge 3", self.run_diff())
+
+    def test_exclude_earlier_protocol_findings(self):
+        for boundary in [(0,0,0,0,15,0), (1,1,1,1,15,5)]:
+            with self.subTest(boundary=boundary):
+                prefix = [(1,1,0,1,15,1), (1,0,0,0,15,0), boundary]
+                for path, value in [(self.old, 1), (self.new, 2)]:
+                    path.unlink(missing_ok=True)
+                    write_vcd(path, prefix + [(1,1,1,1,15,value)])
+                site, = self.result()["first_divergence"]["sites"]
+                for window in site["protocol"].values():
+                    self.assertEqual(window, dict(start_edge=4, truncated=False, findings=[]))
+
+    def test_protocol_limit(self):
+        write_vcd(self.old, [(1,1,1,1,15,0)])
+        write_vcd(self.new, [(1,1,0,1,15,1), (1,0,0,0,15,0)] * 9 + [(1,1,1,1,15,1)])
+        window = self.result()["first_divergence"]["sites"][0]["protocol"]["current"]
+        self.assertTrue(window["truncated"])
+        self.assertEqual([e["edge"] for e in window["findings"]], list(range(2,17,2)))
+        self.assertIn("Additional protocol findings omitted", self.run_diff())
+
     def test_pipeline(self):
         from streamscope.examples import write_pipeline_demo
         write_pipeline_demo(self.new)
@@ -210,4 +243,5 @@ $enddefinitions $end
         issue = self.result()["streams"][0]["first_mismatch"]
         self.assertIn("data", issue["fields"])
         self.assertFalse(issue["confirmed"])
+        self.assertNotIn("protocol", issue)
         self.assertNotIn("changed_bits", issue)

@@ -23,6 +23,22 @@ def bit_changes(changes):
     return bits
 
 
+def protocol_window(db, name, center):
+    """Include the acceptance edge, excluding prior transfers and reset intervals."""
+    edge = center["edge"]
+    previous = db.execute("SELECT edge FROM beats WHERE stream=? AND beat=?",
+                          (name, center["beat"] - 1)).fetchone()
+    boundary = db.execute("SELECT max(edge) FROM boundaries WHERE stream=? AND edge<=?",
+                          (name, edge)).fetchone()[0]
+    start = max(previous[0] if previous else 0, boundary or 0) + 1
+    rows = db.execute(
+        "SELECT edge,kind,tick,detail FROM protocol WHERE stream=? AND edge BETWEEN ? AND ? "
+        "ORDER BY edge,kind LIMIT 9", (name, start, edge)).fetchall()
+    return dict(start_edge=start, truncated=len(rows) > 8,
+                findings=[dict(edge=e, kind=k, tick=int(t), detail=d, edges_before=edge-e)
+                          for e,k,t,d in rows[:8]])
+
+
 def neighbors(db, name, beat, center, radius):
     """Read bounded ordinal neighbors within the same uninterrupted segment."""
     edge = center["edge"] if center else db.execute("SELECT edges FROM capture").fetchone()[0]
@@ -80,6 +96,11 @@ def compare_port(name, old, new, left, right, strict, context=2):
         baseline, current = mismatch["baseline"], mismatch["current"]
         mismatch["confirmed"] = before_gaps([baseline and baseline["edge"],
                                              current and current["edge"]])
+        if baseline and current and mismatch["confirmed"]:
+            mismatch["protocol"] = {
+                "baseline": protocol_window(left, name, baseline),
+                "current": protocol_window(right, name, current),
+            }
         if context:
             beat = (baseline or current)["beat"]
             mismatch["context"] = {
@@ -119,9 +140,18 @@ def run(args):
     mapping = json.loads(args.map.read_text(encoding="utf-8")) if args.map else None
 
     def capture(path, writer):
+        # The diff databases are disposable. Keep findings out of the public schema.
+        writer.db.execute("CREATE TABLE protocol(stream TEXT, edge INTEGER, kind TEXT, "
+                          "tick TEXT, detail TEXT, PRIMARY KEY(stream,edge,kind)) WITHOUT ROWID")
+
+        def record_finding(name, edge, kind, tick, detail):
+            if kind in ("withdrawn", "control", "payload", "qualifier"):
+                writer.db.execute("INSERT INTO protocol VALUES(?,?,?,?,?)",
+                                  (name, edge, kind, str(tick), detail))
+
         result = analyze(path, writer=writer, interfaces=args.interface, mapping=mapping,
                          clock=args.clock, reset_high=args.reset_high, reset_n=args.reset_n,
-                         no_reset=args.no_reset, limit=0)
+                         no_reset=args.no_reset, limit=0, on_finding=record_finding)
         return {p["name"]: p for p in result["streams"]}
 
     with TemporaryDirectory() as tmp, record(Path(tmp)/"a.db") as left, record(Path(tmp)/"b.db") as right:
@@ -181,6 +211,13 @@ def run(args):
                     else:
                         print("   ", side, "beat", row["beat"], "edge", row["edge"],
                               "tick", row["tick"], *(f"{k}={row[k]}" for k in issue["fields"] if k in row))
+                    if "protocol" in issue:
+                        window = issue["protocol"][side]
+                        for event in window["findings"]:
+                            print("     protocol", event["kind"], "at edge", event["edge"],
+                                  "tick", event["tick"], event["detail"])
+                        if window["truncated"]:
+                            print("     Additional protocol findings omitted")
                     if "context" in issue:
                         for direction, nearby in issue["context"][side].items():
                             for item in nearby:
