@@ -55,8 +55,59 @@ def check(project, version, scenario):
     print(f"PASS {wave}", flush=True)
 
 
+
+def check_diff(project, scenario):
+    """Compare the same sink across revisions, independently of path tracking."""
+    def capture(version):
+        return Path("build/history") / f"{project}-{version}" / f"{scenario}.vcd"
+
+    baseline = capture("after")
+    for current in (baseline, capture("before")):
+        result = subprocess.run([
+            sys.executable, "-m", "streamscope", "diff", str(baseline), str(current),
+            "--clock", "bench.clk", "--reset-high", "bench.rst",
+            "--interface", SINK, "--json", "--context", "0"
+        ], stdout=subprocess.PIPE, timeout=30)
+        faulty = current != baseline
+        if result.returncode != int(faulty):
+            raise RuntimeError(f"{current}: unexpected diff exit {result.returncode}")
+        report = json.loads(result.stdout)
+        stream, = report["streams"]
+        first = report["first_divergence"]
+        issue = stream["first_mismatch"]
+        growth = stream["increased_findings"]
+        if not faulty:
+            ok = report["verdict"] == "PASS" and not growth and not first and not issue
+        elif scenario == "pause":
+            # A withdrawn offer can leave every accepted transfer unchanged.
+            ok = (report["verdict"] == "FAIL" and growth == {"withdrawn": 1}
+                  and stream["beats"] == [8, 8] and first is None and issue is None)
+        else:
+            edge = {"empty": 6, "full": 10, "keep": 7}[scenario]
+            ok = (report["verdict"] == "FAIL" and first and first["edge"] == edge
+                  and first["sites"] == [dict(name=SINK, **issue)] and issue["confirmed"]
+                  and issue["current"]["beat"] == 1
+                  and not issue["protocol"]["baseline"]["findings"])
+            if ok:
+                events = issue["protocol"]["current"]["findings"]
+                if scenario == "full":
+                    ok = (growth == {"payload": 1}
+                          and issue["changed_bits"] == {"rising": [2], "falling": []}
+                          and [(e["kind"], e["edge"]) for e in events] == [("payload", 10)])
+                elif scenario == "keep":
+                    # No common enabled lanes, so there is no evidence of a bit flip.
+                    ok = (not growth and not events and "keep" in issue["fields"]
+                          and issue["changed_bits"] == {"rising": [], "falling": []})
+                else:
+                    ok = not growth and not events and issue["fields"] == ["data"]
+        if not ok:
+            raise RuntimeError(f"{current}: incorrect diff evidence {report}")
+        print(f"PASS diff {current}", flush=True)
+
+
 if __name__ == "__main__":
     for name, case in (("pulp", "empty"), ("pulp", "full"), ("axis", "pause"),
                        ("adapter", "keep")):
         for revision in ("before", "after"):
             check(name, revision, case)
+        check_diff(name, case)

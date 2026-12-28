@@ -27,3 +27,27 @@ It does not generalize to every configuration of these cores.
 A historical failure must exit 1 with the expected evidence. Each corrected
 run must exit 0, match all eight input bytes and drain completely. The bench
 independently checks the corrected output against the stimulus sequence.
+
+### Cross-revision checks
+
+For each scenario the release gate also runs `streamscope diff` on the sink.
+The corrected trace compared with itself must pass. Comparing the corrected
+baseline with the parent must fail with the expected evidence. The empty
+FIFO diverges at edge 6 without a protocol finding. The full FIFO changes
+bit 2 at edge 10 alongside a payload violation. The pause case withdraws
+VALID without changing any accepted word. The adapter first differs at
+edge 7 in the sink comparison, before the byte tracker reports the packet
+length error at edge 13. No payload bits can be compared across disjoint
+byte enables.
+
+Run the synthetic controls without an RTL simulator from the repository root.
+
+```sh
+python -m unittest discover -s tests -p 'test_wave_mutations.py'
+```
+
+These cases vary the location of a bit flip, loss or duplication in a
+sequence with repeated words and backpressure. They check the earliest
+observable difference. The exact position of a loss inside a run of
+identical words may be unknowable. Changes confined to disabled lanes
+must pass.
