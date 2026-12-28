@@ -25,6 +25,12 @@ def explain(issue):
         return "Check stage order, clock selection and whether capture started with data in flight."
     if reason == "unmatched input at capture end":
         return "Extend capture through pipeline drain before treating the missing output as loss."
+    if reason == "possible adjacent swap":
+        swap = issue["swap"]
+        return (f"Input beats {a['beat']} and {swap['second_input']['beat']} appear in reverse "
+                f"order at output edges {b['edge']} and {swap['second_output']['edge']}. "
+                f"Following matches checked: {swap['following_matches']}. "
+                "Inspect FIFO read order and arbitration under backpressure.")
     if reason.startswith("possible") or reason in ("extra output", "ambiguous shift"):
         return "Compare neighboring handshakes and FIFO pointer enables. Repeated values can obscure alignment."
     if isinstance(a, dict) and isinstance(b, dict):

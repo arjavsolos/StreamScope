@@ -309,6 +309,14 @@ spanning a reset or unknown sample fails even when the beat values match.
 Strict mode also fails on an offer still waiting at capture end.
 A one-beat shift matching up to three following beats suggests insertion
 or loss. Repeated values and multiple errors make these hints ambiguous.
+A possible adjacent swap requires two distinct transfers matching in
+reverse order across all recorded fields. Both inputs must be accepted
+by the first output edge. One or two following transfers must match in
+order within the same uninterrupted window. A competing one-beat shift
+remains ambiguous. The JSON issue includes the second pair and the number
+of following matches in `swap`. This hint does not prove the RTL reordered
+data. The mismatch still fails the ordered path check.
+
 Use the existing byte or transform checks for width or payload changes.
 
 Add `--strict` to `pipeline` to fail on any recorded finding for a named

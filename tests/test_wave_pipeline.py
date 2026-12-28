@@ -146,7 +146,7 @@ $var wire 1 l s_tlast $end
 
 
 class MatchingStages(unittest.TestCase):
-    def run_path(self, words, *flags, gap=None):
+    def run_path(self, words, *flags, gap=None, latency=1):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = Path(tmp.name)/"path.db"
@@ -156,7 +156,7 @@ class MatchingStages(unittest.TestCase):
             for delay, (name, values) in enumerate(zip(names, words)):
                 db.execute("INSERT INTO interfaces VALUES(?,8,0)", (name,))
                 for beat, value in enumerate(values, 1):
-                    edge = 10 * beat + delay
+                    edge = 10 * beat + delay * latency
                     db.execute("INSERT INTO beats(stream,beat,data,edge,tick) VALUES(?,?,?,?,?)",
                                (name, beat, value, edge, str(edge)))
             if gap:
@@ -195,3 +195,29 @@ class MatchingStages(unittest.TestCase):
         for words, flags in [(["123", "123"], ["--max-latency", "0"]), (["123", "12"], [])]:
             report = json.loads(self.run_path(words, "--json", *flags))
             self.assertIsNone(report["focus"]["matching_stages"])
+
+    def test_swap_evidence_and_recovery(self):
+        for before, after, count in [("1234", "2134", 2), ("1234", "1324", 1)]:
+            with self.subTest(after=after):
+                report = json.loads(self.run_path([before, after], "--json", latency=10))
+                issue = report["links"][0]["issue"]
+                self.assertEqual(issue["reason"], "possible adjacent swap")
+                swap = issue["swap"]
+                self.assertEqual(swap["following_matches"], count)
+                self.assertEqual(swap["second_input"]["data"], issue["actual"]["data"])
+                self.assertEqual(swap["second_output"]["data"], issue["expected"]["data"])
+                self.assertEqual(report["verdict"], "FAIL")
+                self.assertIn("reverse order", self.run_path([before, after], latency=10))
+
+    def test_swap_needs_unambiguous_evidence(self):
+        for before, after, gap in [("12", "21", None), ("121", "211", None),
+                                   ("1234", "2139", None), ("123", "213", ("b", 35))]:
+            with self.subTest(before=before, after=after):
+                report = json.loads(self.run_path([before, after], "--json", gap=gap, latency=10))
+                self.assertNotIn("swap", report["links"][0]["issue"])
+                if before == "121":
+                    self.assertEqual(report["links"][0]["issue"]["reason"], "ambiguous shift")
+
+    def test_output_cannot_swap_with_a_future_input(self):
+        report = json.loads(self.run_path(["1234", "2134"], "--json", latency=1))
+        self.assertNotIn("swap", report["links"][0]["issue"])

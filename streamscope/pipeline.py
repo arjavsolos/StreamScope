@@ -43,27 +43,47 @@ def byte_changes(expected, actual):
     return changes
 
 
-def diagnose(a, b, left, right, previous):
+def diagnose(a, b, left, right, previous, boundary):
     if a is None:
-        return "possible duplicate" if previous == b[5:] else "extra output"
+        return ("possible duplicate" if previous == b[5:] else "extra output"), None
     if b is None:
-        return "unmatched input at capture end"
+        return "unmatched input at capture end", None
     if a[5:] == b[5:]:
-        return "output precedes input"
-    # Require up to three consecutive matches after a one-beat shift.
-    x = [a[5:]] + [r[5:] for r in islice(left, 3)]
-    y = [b[5:]] + [r[5:] for r in islice(right, 3)]
+        return "output precedes input", None
+
+    def preview(first, rows):
+        result = [first]
+        for row in islice(rows, 3):
+            if boundary and row[2] >= boundary[0]:
+                break
+            result.append(row)
+        return result
+
+    inputs, outputs = preview(a, left), preview(b, right)
+    x, y = ([row[5:] for row in seq] for seq in (inputs, outputs))
+
     def aligns(u, v):
         n = min(len(u)-1, len(v))
         return n > 0 and u[1:n+1] == v[:n]
+
     missing, extra = aligns(x, y), aligns(y, x)
+    common = min(len(x), len(y))
+    # Require at least one subsequent match and feasible acceptance times.
+    if (common >= 3 and x[:2] == y[1::-1] and x[2:common] == y[2:common]
+            and inputs[1][2] <= b[2]
+            and all(inputs[i][2] <= outputs[i][2] for i in range(2, common))):
+        if missing or extra:
+            return "ambiguous shift", None
+        return "possible adjacent swap", dict(
+            second_input=evidence(inputs[1]), second_output=evidence(outputs[1]),
+            following_matches=common-2)
     if missing and extra:
-        return "ambiguous shift"
+        return "ambiguous shift", None
     if missing:
-        return "possible dropped beat"
+        return "possible dropped beat", None
     if extra:
-        return "possible duplicate" if previous == y[0] else "possible inserted beat"
-    return "changed beat or alignment loss"
+        return ("possible duplicate" if previous == y[0] else "possible inserted beat"), None
+    return "changed beat or alignment loss", None
 
 
 def compare(db, source, sink, budget):
@@ -74,12 +94,14 @@ def compare(db, source, sink, budget):
     boundary = next(boundaries, None)
     previous = None
     for a, b in zip_longest(left, right):
+        swap = None
         while a and boundary and boundary[0] < a[2]:
+            previous = None
             boundary = next(boundaries, None)
         if a and b and boundary and boundary[0] <= b[2]:
             reason = f"Interrupted by {boundary[1]} at edge {boundary[0]}"
         elif a is None or b is None or a[5:] != b[5:] or b[2] < a[2]:
-            reason = diagnose(a, b, left, right, previous)
+            reason, swap = diagnose(a, b, left, right, previous, boundary)
         else:
             delay = b[2] - a[2]
             result["max_latency"] = max(result["max_latency"] or 0, delay)
@@ -89,6 +111,8 @@ def compare(db, source, sink, budget):
                 continue
             reason = "latency exceeded"
         result["issue"] = dict(reason=reason, expected=evidence(a), actual=evidence(b))
+        if swap:
+            result["issue"]["swap"] = swap
         result["issue"]["hint"] = explain(result["issue"])
         if a and b:
             result["issue"]["changed"] = [k for k, u, v in zip(FIELDS, a[5:], b[5:]) if u != v]
