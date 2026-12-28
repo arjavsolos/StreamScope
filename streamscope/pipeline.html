@@ -93,6 +93,11 @@ if(report.trace?.length){
  const box=get('#trace'), focus=report.focus;
  box.hidden=false;
  add(box,'h2','Beat '+focus.beat+' across stages');
+ if(focus.matching_stages){
+  for(const [side,names] of Object.entries(focus.matching_stages)){
+   add(box,'p','Matching '+side+' at beat '+focus.beat+' · '+names.join(' → '));
+  }
+ }
  const table=add(add(box,'div',null,'scroll'),'table'),head=table.insertRow();
  for(const key of ['Stage','Edge','Data','Wait','Last','Keep','Strb'])add(head,'th',key);
  const samples=add(box,'div');samples.id='samples';samples.hidden=true;

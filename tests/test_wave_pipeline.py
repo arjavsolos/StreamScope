@@ -143,3 +143,55 @@ $var wire 1 l s_tlast $end
             with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
                 main(["pipeline", str(path), "a", "b"])
             self.assertIn("equal widths",err.getvalue())
+
+
+class MatchingStages(unittest.TestCase):
+    def run_path(self, words, *flags, gap=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = Path(tmp.name)/"path.db"
+        names = list("abcdef"[:len(words)])
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript(SCHEMA)
+            for delay, (name, values) in enumerate(zip(names, words)):
+                db.execute("INSERT INTO interfaces VALUES(?,8,0)", (name,))
+                for beat, value in enumerate(values, 1):
+                    edge = 10 * beat + delay
+                    db.execute("INSERT INTO beats(stream,beat,data,edge,tick) VALUES(?,?,?,?,?)",
+                               (name, beat, value, edge, str(edge)))
+            if gap:
+                db.execute("INSERT INTO boundaries VALUES(?,?,'unknown')", gap)
+            db.commit()
+        with redirect_stdout(io.StringIO()) as output:
+            code = main(["pipeline", str(path), *names, *flags])
+        self.assertEqual(code, 1)
+        return output.getvalue()
+
+    def test_changed_value_across_stages(self):
+        words = ["123", "123", "193", "193", "123", "193"]
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)/"report.html"
+            report = json.loads(self.run_path(words, "--json", "--html", str(target)))
+            embedded = json.loads(target.read_text(encoding="utf-8").split("const report=", 1)[1].split(";\n", 1)[0])
+            self.assertEqual(embedded["focus"], report["focus"])
+        focus = report["focus"]
+        self.assertEqual((focus["index"], focus["beat"]), (1, 2))
+        self.assertEqual(focus["matching_stages"], {"input": ["a", "b"], "output": ["c", "d"]})
+        self.assertIn("c → d", self.run_path(words))
+
+    def test_unknown_limits_agreement(self):
+        words = ["123", "123", "193", "193"]
+        for gap, expected in [
+            (("b", 15), None),
+            (("a", 15), {"input": ["b"], "output": ["c", "d"]}),
+            (("d", 15), {"input": ["a", "b"], "output": ["c"]}),
+            (("d", 25), {"input": ["a", "b"], "output": ["c", "d"]}),
+        ]:
+            with self.subTest(gap=gap):
+                report = json.loads(self.run_path(words, "--json", gap=gap))
+                self.assertEqual(report["focus"]["matching_stages"], expected)
+
+    def test_no_content_claim_for_latency_or_truncation(self):
+        for words, flags in [(["123", "123"], ["--max-latency", "0"]), (["123", "12"], [])]:
+            report = json.loads(self.run_path(words, "--json", *flags))
+            self.assertIsNone(report["focus"]["matching_stages"])

@@ -271,6 +271,14 @@ Changing the path or budget removes the previous comparison.
 
 The suggested link prioritizes failures over incomplete comparisons,
 then the earliest accepted beat number and finally upstream order.
+For a paired content mismatch, `focus.matching_stages` lists consecutive
+stages agreeing with each side at that beat. For example, if A and B
+accept 0x41 and C and D accept 0x45, inspect B → C first. The lists stop
+at the first link that did not match through that beat or at an unknown
+sample before acceptance. They are omitted or null for missing beats,
+timing-only failures, reversed edge order or uncertain endpoints. This describes observed
+agreement, without proving that a specific transfer propagated.
+
 The stage table follows that ordinal across interfaces. A dropped beat,
 insertion or reset can break alignment. Changed bytes are shown only
 where both stages enabled the lane with KEEP and STRB. These observations

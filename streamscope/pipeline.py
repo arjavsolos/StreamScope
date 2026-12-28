@@ -131,6 +131,36 @@ def trace_beat(db, links, focus):
     return trace
 
 
+def matching_stages(db, links, focus, trace):
+    """Bound same-ordinal agreement on either side of a content difference."""
+    if not focus or focus["verdict"] != "FAIL":
+        return None
+    index = focus["index"]
+    issue = links[index]["issue"]
+    if not issue.get("changed") or issue["actual"]["edge"] < issue["expected"]["edge"]:
+        return None
+
+    def observed(i):
+        item = trace[i]
+        row = item["transfer"]
+        return row is not None and not db.execute(
+            "SELECT 1 FROM boundaries WHERE stream=? AND edge<=? AND reason='unknown' LIMIT 1",
+            (item["stage"], row["edge"])).fetchone()
+
+    left, right = index, index + 1
+    if not observed(left) or not observed(right):
+        return None
+    # A matching prefix proves every checked field agreed up to this ordinal.
+    # Never resume after an earlier mismatch, interruption or latency violation.
+    beat = focus["beat"]
+    while left and links[left-1]["matched"] >= beat and observed(left-1):
+        left -= 1
+    while right < len(links) and links[right]["matched"] >= beat and observed(right+1):
+        right += 1
+    return dict(input=[item["stage"] for item in trace[left:index+1]],
+                output=[item["stage"] for item in trace[index+1:right+1]])
+
+
 def attach_windows(trace, window):
     """Add at most nine sampled edges per stage, never bridging a capture gap."""
     pins = {}
@@ -235,6 +265,8 @@ def inspect_path(args, window=None):
         links = [compare(db, a, b, args.max_latency) for a, b in zip(names, names[1:])]
         focus = localize(links)
         trace = trace_beat(db, links, focus)
+        if focus:
+            focus["matching_stages"] = matching_stages(db, links, focus, trace)
         if window is not None:
             attach_windows(trace, window)
         if args.html:
@@ -259,6 +291,10 @@ def run(args):
                 issue = link["issue"]
                 print("  Inspect first" if link is first else "  Also observed", link_verdict(link), issue["reason"])
                 print("   ", issue["hint"])
+                if link is first and focus["matching_stages"]:
+                    print("    Matching stages at accepted beat", focus["beat"])
+                    for side, stages in focus["matching_stages"].items():
+                        print("     ", side, " → ".join(stages))
                 for side in ("expected", "actual"):
                     row = issue[side]
                     if row:
