@@ -104,7 +104,33 @@ without a detected problem. FAIL means an observed violation or unmet
 requirement. INCONCLUSIVE means missing evidence, such as unknown samples,
 an unfinished offer or a packet that never reached TLAST. Confirmed faults
 take precedence. A capture that ends between complete transfers can still
-be shorter than intended. Require transfer coverage when traffic is expected.
+be shorter than intended. An AXI-Stream interface with zero accepted transfers is inconclusive even
+if it never offered a beat. Use `--require transfer` to make missing activity
+a failure. Report comparison rejects zero transfers on either side.
+
+**Choose the observation boundary.** Automatic discovery infers interfaces
+from signal names. Internal HLS signals may use different semantics. Select
+the ports you intend to verify with repeated `--interface` flags or enter
+comma-separated full names in the workspace. Only selected ports contribute
+to that run. Identical saved findings at the same edge with the same kind
+and detail share a navigation entry. Individual counters and windows remain
+available. Coincidence alone cannot establish a common cause.
+
+**Verify the data.** A protocol pass can still contain a wrong value.
+Compare accepted transfers against a known-good simulation with
+`streamscope diff good.vcd current.vcd --interface top.m_axis`.
+
+**Choose the sampling domain.** AXI-Stream discovery also recognizes
+`ap_clk`, `axis_clk`, `ui_clk`, active-high `ap_rst` and active-low
+`ap_rst_n`, `axis_rst_n`, `axis_aresetn` and `m_axis_aresetn`. Set
+the clock and reset explicitly for ambiguous names. Run each clock
+domain separately with its own interfaces.
+
+**Read extended VHDL states.** For VCD input, enable `--vhdl-states` on
+`analyze` or `diff`, or select the VHDL option in the workspace. This
+conservatively treats U, W, H, L and the dash as unknown, including weak
+levels. The default parser still rejects these extensions. Unknown values
+on enabled payload lanes interrupt verification.
 
 For AXI memory buses, use `--fail-on-error` to gate observed SLVERR and
 DECERR handshakes. Unknown read data does not erase a known AXI-Lite

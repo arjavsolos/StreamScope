@@ -74,6 +74,7 @@ body.embedded main{padding-top:6px}
 </style>
 <header><nav><strong>StreamScope / Analyze</strong><span id="clock"></span></nav></header>
 <main><div class="row"><h1>Stream diagnostics</h1><select id="port" aria-label="Interface"></select></div>
+<details id="scope"><summary id="scopeTitle"></summary><div id="notes"></div></details>
 <div id="review" hidden>
 <div aria-live="polite"><small id="progress"></small><b id="location"></b></div>
 <button id="back">Previous</button><button id="next">Next</button>
@@ -119,7 +120,12 @@ const node=(tag,value)=>{const n=document.createElement(tag);n.textContent=value
 const titles={qualifier:"Reserved byte qualifier",control:"Control changed",withdrawn:"VALID dropped",payload:"Data changed",stall:"Long stall",packet:"Packet size",unknown:"Unknown value"};
 const hex=v=>v==null?"?":"0x"+BigInt(v).toString(16).toUpperCase();
 label("clock",report.clock+" · "+report.edges+" edges · "+report.scale+" per tick");
-report.streams.forEach((s,i)=>get("port").add(new Option(s.name+" · "+s.width+" bits",i)));
+const inactive=report.streams.filter(p=>!p.stats.beats);
+label("scopeTitle",report.verdict+" · "+(inactive.length?inactive.length+(inactive.length===1?" interface":" interfaces")+" without transfers · ":"")+
+ (report.streams[0].selection==="inferred"?"Verify inferred interfaces":"Review checks and coverage"));
+get("scope").open=!!inactive.length || report.verdict==="PASS";
+for(const note of report.notes||[])get("notes").append(node("p",note));
+report.streams.forEach((s,i)=>get("port").add(new Option(s.name+" · "+s.width+" bits · "+s.selection,i)));
 if(report.clock_mhz)label("speed","MB/s at "+report.clock_mhz+" MHz");
 report.streams.forEach((p,i)=>{
  const f=p.performance,s=p.stats,r=get("rates").insertRow();
@@ -282,9 +288,14 @@ function waveViewer(w){
 }
 const jump=report.window?waveViewer(report.window):null;
 // Failures first, then uncertain samples. Preserve capture order for ties.
-const queue=report.streams.flatMap((port,index)=>port.events.map(event=>({index,event})));
+const groups=new Map();
+report.streams.forEach((port,index)=>port.events.forEach(event=>{
+ const key=event.incident??event;
+ if(!groups.has(key))groups.set(key,{index,event});
+}));
+const queue=Array.from(groups.values());
 queue.sort((a,b)=>Number(a.event.kind==="unknown")-Number(b.event.kind==="unknown")||a.event.edge-b.event.edge);
-const positions=new Map(queue.map(({event},i)=>[event,i]));
+const positions=new Map(queue.map(({event},i)=>[event.incident??event,i]));
 function review(position){
  const item=queue[position];
  if(!item)return;
@@ -293,7 +304,9 @@ function review(position){
  refresh(item.event);
 }
 function navigation(event){
- const index=positions.get(event);
+ const index=positions.get(event?.incident??event);
+ const related=report.incidents?.[event?.incident]?.interfaces||[];
+ const also=related.filter(name=>name!==report.streams[get("port").value].name);
  get("review").hidden=!queue.length;
  get("back").disabled=index==null||index===0;
  get("next").disabled=index===queue.length-1;
@@ -302,7 +315,7 @@ function navigation(event){
  get("next").onclick=()=>review(index==null?0:index+1);
  get("jumpWave").hidden=!jump;
  label("progress",event?"Saved finding "+(index+1)+" of "+queue.length+" · All interfaces":"All interfaces");
- label("location",event?report.streams[get("port").value].name+" · "+titles[event.kind]+" · edge "+event.edge:queue.length+" saved findings");
+ label("location",event?report.streams[get("port").value].name+" · "+titles[event.kind]+" · edge "+event.edge+(also.length?" · Same observation on "+also.join(", "):""):queue.length+" saved findings");
 }
 get("jumpWave").onclick=()=>get("wave").scrollIntoView({block:"start"});
 function focusEvent(e,button){
@@ -372,7 +385,7 @@ function refresh(preferred){
   const type=get("filter").value;
   const events=p.events.filter(e=>!type||e.kind===type);
   const total=type?p.counts[type]||0:Object.values(p.counts).reduce((a,b)=>a+b,0);
-  label("status",p.verdict+" · "+events.length+" of "+total+" saved"+(p.pending?" · pending beat":""));
+  label("status",p.verdict+(s.beats?"":" · No transfers")+" · "+events.length+" of "+total+" saved"+(p.pending?" · pending beat":""));
   get("diagnosis").hidden=true;
   for(const id of ["events","marker","plot","samples","category","evidence","rule","check","detail"])get(id).replaceChildren();
   events.forEach(e=>{

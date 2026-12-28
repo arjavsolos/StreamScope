@@ -220,19 +220,22 @@ class Monitor:
 
 def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             interfaces=(), limit=100, stall_limit=0, packet_size=0, track=(), depth=4096, mapping=None, transforms=(), writer=None,
-            clock_mhz=None, pressure=(), wave_start=None, on_finding=None):
+            clock_mhz=None, pressure=(), wave_start=None, on_finding=None, vhdl_states=False):
     if clock_mhz is not None and (clock_mhz <= 0 or not isfinite(clock_mhz * 8192)):
         raise ValueError("Provide a positive clock frequency in MHz within numeric range")
     if min(limit, stall_limit, packet_size) < 0:
         raise ValueError("Thresholds must be nonnegative")
     with waveform(path) as v:
-        clk = v.signal(clock, ("clk","aclk","clock","axis_aclk","s_axis_aclk","m_axis_aclk"))
+        v.vhdl_states = vhdl_states
+        clk = v.signal(clock, ("clk","aclk","clock","axis_aclk","s_axis_aclk","m_axis_aclk",
+                               "ap_clk","axis_clk","ui_clk"))
         rst = None if no_reset else v.signal(reset_n or reset_high,
-                    ("reset_n","rst_n","aresetn","resetn","rstn","reset","rst","s_axis_aresetn"), True)
+                    ("reset_n","rst_n","aresetn","resetn","rstn","reset","rst","s_axis_aresetn",
+                     "m_axis_aresetn","axis_aresetn","axis_rst_n","ap_rst_n","ap_rst"), True)
         aliases = [n for n,c in v.names.items() if c == rst]
         active = bool(reset_high)
         if not (reset_high or reset_n) and aliases:
-            polarity = {n.split(".")[-1].lower() in ("reset","rst") for n in aliases}
+            polarity = {n.split(".")[-1].lower() in ("reset","rst","ap_rst") for n in aliases}
             if len(polarity)>1:
                 raise ValueError("Specify reset polarity explicitly")
             active = polarity.pop()
@@ -327,14 +330,23 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
         if window and not window["rows"]:
             raise ValueError(f"Capture ends at edge {edges}")
         streams = []
+        incidents = {}
         for m in monitors:
             stream = m.report(clock_mhz)
             if m.port.name in port_aliases:
                 stream["alias_of"] = port_aliases[m.port.name]
+            stream["selection"] = "selected" if interfaces else "mapped" if mapping is not None else "inferred"
+            stream["activity"] = "transfers" if m.stats["beats"] else "no transfers"
+            for event in stream["events"]:
+                # Group coincident observations for navigation only. Preserve every check.
+                key = (event["edge"], event["kind"], event["detail"])
+                group = incidents.setdefault(key, dict(id=len(incidents), interfaces=[]))
+                group["interfaces"].append(m.port.name)
+                event["incident"] = group["id"]
             stream["signals"] = {key:v.widths[code] for key,code in m.port.pins.items()}
             stream["reset_schedule"] = reset_schedule.hexdigest() if rst else None
             stream["open_packet"] = bool("tlast" in m.port.pins and m.length)
-            incomplete = stream["pending"] or stream["open_packet"] or not m.stats["cycles"]
+            incomplete = stream["pending"] or stream["open_packet"] or not m.stats["beats"]
             stream["verdict"] = classify(stream["counts"], incomplete)
             streams.append(stream)
         failed = any(s["verdict"] == "FAIL" for s in streams)
@@ -344,5 +356,15 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             if issue and not tracker.interrupted:
                 failed = True
             incomplete |= bool(issue or link["pending"] or link.get("incomplete_input"))
+        notes = []
+        if any(not s["stats"]["beats"] for s in streams):
+            notes.append("No transfers on one or more interfaces. Check stimulus, reset and clock.")
+        if not interfaces and mapping is None:
+            notes.append("Interfaces inferred by name. Verify internal signals or select specific interfaces.")
+        if v.converted_values:
+            notes.append("Extended VHDL logic values were treated as unknown.")
+        if not paths:
+            notes.append("Protocol checks cannot verify expected data. Compare with a known-good capture using streamscope diff.")
         return dict(scale=v.scale, edges=edges, clock=clock_name, verdict=verdict(failed, incomplete),
+                    notes=notes, incidents=list(incidents.values()),
                     reset=aliases, active_high=active, paths=paths, window=window, pressure=trace.report() if trace else None, clock_mhz=clock_mhz, streams=streams)

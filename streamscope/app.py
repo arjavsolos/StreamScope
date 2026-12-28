@@ -65,6 +65,11 @@ def inspect_wave(root, wave, options):
     budget = options.get("max_latency")
     if budget is not None and (type(budget) is not int or not 0 <= budget <= 2**53-1):
         raise ValueError("Use a nonnegative whole number of cycles for the latency limit")
+    interfaces = options.get("interfaces", [])
+    if not isinstance(interfaces, list) or not all(isinstance(s, str) and s.strip() for s in interfaces):
+        raise ValueError("Provide full interface names")
+    if options.get("reset_high") and options.get("stream_reset_n"):
+        raise ValueError("Specify only one stream reset polarity")
     mapping = None
     if options.get("generic"):
         from .discovery import suggest
@@ -74,6 +79,8 @@ def inspect_wave(root, wave, options):
     with transactions.record(db) as writer:
         result = analyze(wave, writer=writer, clock=options.get("clock") or None,
                          reset_high=options.get("reset_high") or None,
+                         reset_n=options.get("stream_reset_n") or None,
+                         interfaces=interfaces, vhdl_states=options.get("vhdl_states") is True,
                          mapping=mapping, limit=30, wave_start=options.get("start", 1))
         writer.db.executemany("INSERT INTO findings VALUES(?,?)",
                               [(p["name"], json.dumps(p["counts"])) for p in result["streams"]])

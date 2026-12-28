@@ -151,7 +151,7 @@ def run(args):
 
         result = analyze(path, writer=writer, interfaces=args.interface, mapping=mapping,
                          clock=args.clock, reset_high=args.reset_high, reset_n=args.reset_n,
-                         no_reset=args.no_reset, limit=0, on_finding=record_finding)
+                         no_reset=args.no_reset, limit=0, vhdl_states=args.vhdl_states, on_finding=record_finding)
         return {p["name"]: p for p in result["streams"]}
 
     with TemporaryDirectory() as tmp, record(Path(tmp)/"a.db") as left, record(Path(tmp)/"b.db") as right:

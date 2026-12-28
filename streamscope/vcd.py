@@ -3,6 +3,7 @@ import re
 from functools import lru_cache
 from dataclasses import dataclass
 
+_VHDL_BITS = str.maketrans("uwhl-", "xxxxx")
 _VALID_BITS = re.compile("[01xz]+").fullmatch
 
 
@@ -14,6 +15,18 @@ class Port:
 
 
 class VCD:
+    vhdl_states = False
+    converted_values = False
+
+    def digital_bits(self, bits):
+        # Preserve uncertainty, including weak levels and don't-care values.
+        if self.vhdl_states and not _VALID_BITS(bits):
+            converted = bits.translate(_VHDL_BITS)
+            if converted != bits:
+                self.converted_values = True
+            return converted
+        return bits
+
     def __init__(self, file):
         self.tokens = (token for line in file for token in line.split())
         self.scale = "ticks"
@@ -114,7 +127,11 @@ class VCD:
             if optional and not matches:
                 return None
         if len(matches) != 1 or self.widths[next(iter(matches))] != 1:
-            raise ValueError(f"Specify one scalar {explicit or candidates[0]} by full path")
+            names = [name for name, code in self.names.items()
+                     if self.widths.get(code) == 1 and
+                     name.split(".")[-1].lower() in candidates]
+            hint = ", ".join(names[:8]) or "none recognized"
+            raise ValueError(f"Specify one scalar {explicit or candidates[0]} by full path. Candidates: {hint}")
         return next(iter(matches))
 
     def changes(self, wanted, clock=None):
@@ -122,7 +139,7 @@ class VCD:
         # background values. Always check each declaration and width first.
         @lru_cache(maxsize=8)
         def valid_background(vector):
-            return _VALID_BITS(vector[1:].lower()) is not None
+            return _VALID_BITS(self.digital_bits(vector[1:].lower())) is not None
 
         now, delta = 0, {}
         dumping = False
@@ -179,9 +196,9 @@ class VCD:
                         if len(token)-1 > width or not valid_background(token):
                             raise ValueError(f"Bad value for {code}")
                         continue
-                    bits = token[1:].lower()
-                elif kind in "01xz":
-                    code, bits = token[1:], kind
+                    bits = self.digital_bits(token[1:].lower())
+                elif kind in "01xz" or (self.vhdl_states and kind in "uwhl-"):
+                    code, bits = token[1:], self.digital_bits(kind)
                 else:
                     raise ValueError(f"Bad VCD token {token[:40]}")
                 width = self.widths.get(code)

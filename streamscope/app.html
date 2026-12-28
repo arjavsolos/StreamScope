@@ -69,7 +69,11 @@ iframe{display:block;width:100%;height:calc(100dvh - 210px);min-height:520px;bor
 <label><input id="readback" type="checkbox"> Check RAM readback (single writer, no hidden updates)</label>
 </div>
 <label>Clock <input id="clock" placeholder="Auto or top.clk"></label>
-<div id="axis"><label>Active-high reset <input id="rst" placeholder="Auto or top.rst"></label>
+<div id="axis">
+<label>Stream interfaces <input id="interfaces" placeholder="All or top.input, top.output"></label>
+<label>Reset <input id="rst" placeholder="Auto or top.rst"></label>
+<label><input type="checkbox" id="activeLow"> Named reset is active low</label>
+<label><input type="checkbox" id="vhdl"> Treat VHDL U, W, H, L and - as unknown</label>
 <label><input type="checkbox" id="generic"> Generic ready/valid triplets only</label>
 <p>Generic mode infers data, valid and ready by name. Verify the mapping before drawing conclusions. Sidebands are omitted.</p></div>
 </section></div>
@@ -143,7 +147,10 @@ async function analyze(file){
  $('status').textContent='Choose an uncompressed .vcd file up to 100 MiB.';return}
  busy=true;path();$('pick').disabled=$('demo').disabled=$('example').disabled=true;delete $('status').dataset.state;$('status').textContent='Analyzing locally…';
  try{
- const options=example?{demo:'pipeline',stages:current?stages:undefined}:file?{memory:$('mode').value==='memory',bus:$('bus').value.trim(),reset_n:$('reset_n').value.trim(),readback:$('readback').checked,clock:$('clock').value.trim(),reset_high:$('rst').value.trim(),generic:$('generic').checked,start:Number($('start').value),stages:stages.length>1?stages:[]}:{demo:true};
+ const options=example?{demo:'pipeline',stages:current?stages:undefined}:file?{memory:$('mode').value==='memory',bus:$('bus').value.trim(),reset_n:$('reset_n').value.trim(),readback:$('readback').checked,clock:$('clock').value.trim(),reset_high:$('activeLow').checked?'':$('rst').value.trim(),
+ stream_reset_n:$('activeLow').checked?$('rst').value.trim():'',
+ interfaces:$('interfaces').value.split(',').map(s=>s.trim()).filter(Boolean),
+ vhdl_states:$('vhdl').checked,generic:$('generic').checked,start:Number($('start').value),stages:stages.length>1?stages:[]}:{demo:true};
  if(stages.length>=2&&$('budget').value!=='')options.max_latency=$('budget').valueAsNumber;
  const response=await fetch('/',{method:'POST',body:example?'':file||'',headers:{'X-Session':'TOKEN_HERE','X-Options':encodeURIComponent(JSON.stringify(options))}});
  const data=await response.json();

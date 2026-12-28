@@ -51,6 +51,7 @@ def main(argv=None):
     waves.add_argument("current", type=Path)
     waves.add_argument("--interface", action="append", default=[])
     waves.add_argument("--clock")
+    waves.add_argument("--vhdl-states", action="store_true", help="Treat U, W, H, L and - as unknown in VCD")
     waves.add_argument("--map", type=Path)
     reset = waves.add_mutually_exclusive_group()
     reset.add_argument("--reset-high")
@@ -98,6 +99,7 @@ def main(argv=None):
     run.add_argument("--pressure", nargs="+", metavar="STAGE",
                      help="Trace overlapping stalls in source-to-sink order")
     run.add_argument("--clock")
+    run.add_argument("--vhdl-states", action="store_true", help="Treat U, W, H, L and - as unknown in VCD")
     run.add_argument("--clock-mhz", type=float, help="Assumed active clock rate for payload MB/s")
     run.add_argument("--db",type=Path)
     run.add_argument("--map", type=Path, help="JSON interface pin mappings instead of discovery")
@@ -228,7 +230,7 @@ def main(argv=None):
             paths.append(args.map)
         distinct(paths)
         with transactions.record(args.db) as writer:
-            report = analyze(args.file, writer=writer, pressure=args.pressure, clock_mhz=args.clock_mhz, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
+            report = analyze(args.file, writer=writer, vhdl_states=args.vhdl_states, pressure=args.pressure, clock_mhz=args.clock_mhz, clock=args.clock, reset_n=args.reset_n, mapping=mapping,
                          reset_high=args.reset_high, no_reset=args.no_reset,
                          interfaces=args.interface, limit=args.limit, track=args.track, transforms=args.transform, depth=args.depth,
                          stall_limit=args.stall_limit, packet_size=args.packet_size)
@@ -249,6 +251,9 @@ def main(argv=None):
         if args.json:
             publish(args.json, json.dumps(report, indent=2))
         print(report["edges"], "edges of", report["clock"], "· time unit", report["scale"])
+        for note in report["notes"]:
+            print("Note:", note)
+        shown = set()
         missing = False
         for port in report["streams"]:
             s = port["stats"]
@@ -267,6 +272,12 @@ def main(argv=None):
                     print("Missing coverage",port["name"],key)
                     missing = True
             for e in port["events"][:5]:
+                if e["incident"] in shown:
+                    continue
+                shown.add(e["incident"])
+                related = report["incidents"][e["incident"]]["interfaces"]
+                if len(related) > 1:
+                    print("  Same observation on", ", ".join(related))
                 print(f"  @{e['time']} {e['kind']} — {e['detail']}")
                 print("   ", e["hint"])
             if args.require_drained and (port["pending"] or port["open_packet"]):

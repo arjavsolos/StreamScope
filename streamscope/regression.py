@@ -66,6 +66,8 @@ def compare(before, after, drop=0, growth=0):
         _, old_rate, old_stall, old_events, old_unknown, old_kinds, old_pending = base[name]
         print(f"{name} utilization {old_rate:.2f}% → {rate:.2f}% | peak stall "
               f"{old_stall} → {stall} | findings {old_events} → {events}")
+        if not rate or not old_rate:
+            failures.append(f"{name} no accepted transfers in baseline or current run")
         if rate+drop+1e-10 < old_rate:
             failures.append(f"{name} utilization dropped")
         if stall > old_stall+growth:
