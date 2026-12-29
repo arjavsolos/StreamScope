@@ -1,0 +1,148 @@
+[
+  {
+    "name": "pause",
+    "repo": "gokeshenzhen/TraceWeave",
+    "ref": "2b3d133da7a73a331003eaea8710f62d8bf9abc6",
+    "path": "examples/axis_fifo_pause/recorded/before/wave.vcd",
+    "port": "TOP.tb.m_axis",
+    "sha256": "f25e138bc770a1cf11462340804eb89a98a5b2a9c84bf0b264c79193f29e605e",
+    "beats": 0,
+    "stalls": 2,
+    "events": [
+      [
+        8,
+        "withdrawn"
+      ]
+    ],
+    "verdict": "FAIL"
+  },
+  {
+    "name": "repaired",
+    "repo": "gokeshenzhen/TraceWeave",
+    "ref": "2b3d133da7a73a331003eaea8710f62d8bf9abc6",
+    "path": "examples/axis_fifo_pause/recorded/repaired/wave.vcd",
+    "port": "TOP.tb.m_axis",
+    "sha256": "9e8caad9498e14353b18cec9b032110c5a0f61425e234fecb70159dde209244d",
+    "beats": 3,
+    "stalls": 4,
+    "events": [],
+    "verdict": "PASS"
+  },
+  {
+    "name": "buffer",
+    "repo": "pluttan/shem_kurs",
+    "ref": "ed1d5730b2c69ca28cad05a99b157102dc896375",
+    "path": "src/axisbuf/dump.vcd",
+    "port": "axi4_ms_test_full.s_axis",
+    "sha256": "fc264a5877e282df467e0d035c3b890ea14c03a7e5e29bae76311ebaa3256cd3",
+    "beats": 8,
+    "stalls": 11,
+    "events": [
+      [
+        24,
+        "payload"
+      ],
+      [
+        26,
+        "payload"
+      ],
+      [
+        28,
+        "payload"
+      ],
+      [
+        30,
+        "withdrawn"
+      ]
+    ],
+    "verdict": "FAIL"
+  },
+  {
+    "name": "parameterized",
+    "repo": "Karmorant/RTL",
+    "ref": "d0e93f772f64dae5b097e08343798efa2c737e8a",
+    "path": "Parameterized_modules/Axi4/out.vcd",
+    "port": "testbench.DUT.m",
+    "sha256": "337d2eecd1cc8625270f254b95b657c635b63b6d21e449c87357b0c7ddb09be3",
+    "beats": 18,
+    "stalls": 3,
+    "events": [
+      [
+        20,
+        "payload"
+      ],
+      [
+        21,
+        "payload"
+      ],
+      [
+        22,
+        "payload"
+      ]
+    ],
+    "verdict": "FAIL"
+  },
+  {
+    "name": "packets",
+    "repo": "xtrollyj00/wtf",
+    "ref": "4d62eadce673d27e7d591861430c2a4bb431da83",
+    "path": "tests/data/axis_packets.vcd",
+    "port": "top",
+    "sha256": "b9178c229e9c2b47b0746629bb4b19175849817c3dd1cb6361c16e05cbfd25d0",
+    "beats": 4,
+    "stalls": 1,
+    "events": [
+      [
+        5,
+        "qualifier"
+      ],
+      [
+        8,
+        "unknown"
+      ],
+      [
+        9,
+        "withdrawn"
+      ]
+    ],
+    "verdict": "FAIL"
+  },
+  {
+    "name": "stream",
+    "repo": "xtrollyj00/wtf",
+    "ref": "4d62eadce673d27e7d591861430c2a4bb431da83",
+    "path": "tests/data/axis.vcd",
+    "port": "top",
+    "sha256": "0de3c9bf45dcc1fd1166e0494d4d58668d4087c189252212935229f55a25e41a",
+    "beats": 7,
+    "stalls": 4,
+    "events": [
+      [
+        12,
+        "withdrawn"
+      ],
+      [
+        14,
+        "payload"
+      ]
+    ],
+    "verdict": "FAIL"
+  },
+  {
+    "name": "day8",
+    "repo": "RKNAGA18/100-Days-of-SystemVerilog",
+    "ref": "048ebfc95fdc60dfc141ed636654d7a7b15b0ae5",
+    "path": "100-Days-of-SystemVerilog/Day08_Bus_Protocols/day8_sim.vcd",
+    "port": "tb_day8.axis",
+    "sha256": "46a5b6d61f0e25fb1b467cc54417aa06f8cd1c91378231951c320aa472e97962",
+    "beats": 4,
+    "stalls": 2,
+    "events": [
+      [
+        16,
+        "payload"
+      ]
+    ],
+    "verdict": "FAIL"
+  }
+]

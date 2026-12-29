@@ -16,6 +16,8 @@ bash benchmarks/history/run.sh
 for suite in register zipcpu axil_ram axi_ram gpio apb_cdc; do
     bash "benchmarks/$suite/run.sh"
 done
+python3 -m benchmarks.validation.generated
+python3 -m benchmarks.validation.external
 python3 -m benchmarks.parity.check
 bash check.sh
 echo 'PASS StreamScope simulation release gate'
