@@ -124,6 +124,29 @@ if(report.trace?.length){
  add(box,'p','Rows use the same accepted beat number. After a drop, insertion or reset, they may represent different data.');
 }
 const nav=get('nav'), panel=get('article');
+function showAlignment(a){
+ if(!a?.first_match)return;
+ const table=add(add(panel,'div',null,'scroll'),'table');
+ add(table,'caption','Possible realignment · '+a.matched+' matching transfers');
+ const keys=['beat','edge','data','keep','strb','last','tid','dest','user'];
+ const header=table.insertRow();
+ for(const label of ['Observation','Side',...keys])add(header,'th',label.toUpperCase());
+ for(const [key,title] of [['first_match','First match'],['last_match','Last checked match'],['next_difference','Next difference']]){
+  const pair=a[key];
+  if(!pair)continue;
+  for(const side of ['expected','actual']){
+   const row=table.insertRow();
+   add(row,'td',title);
+   add(row,'td',side==='expected'?'Input':'Output');
+   for(const field of keys){
+    const changed=key==='next_difference'&&field!=='beat'&&field!=='edge'&&pair.expected[field]!==pair.actual[field];
+    add(row,'td',pair[side][field]??'—',changed?'diff':'');
+   }
+  }
+ }
+ const stop={limit:'The follow-up reached its search limit.',end_of_window:'At least one side reached the capture end or an interruption.',difference:'Agreement stopped at the next content or edge-order difference.'};
+ add(panel,'p',stop[a.stop]+' The original mismatch still fails this link.');
+}
 function show(i){
  const {source,sink,issue,context}=links[i];
  Array.from(nav.children).forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
@@ -145,6 +168,7 @@ function show(i){
    add(panel,'p','No differing byte was enabled on both sides. Check KEEP and STRB before interpreting the data.');
   }
   add(panel,'p',issue.hint,'hint');
+  showAlignment(issue.alignment);
   add(panel,'p','Highlighted rows mark the first comparison issue on this link. Tick is the simulator timestamp.');
  }else add(panel,'p','All recorded transfers matched. Showing the final accepted beats.');
  for(const side of ['expected','actual']){

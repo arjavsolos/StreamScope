@@ -240,6 +240,7 @@ class MatchingStages(unittest.TestCase):
                 self.assertEqual((alignment["input_beat"], alignment["output_beat"]), start)
                 self.assertEqual(alignment["matched"], matched)
                 self.assertNotIn("next_difference", alignment)
+                self.assertEqual(alignment["stop"], "end_of_window")
 
     def test_next_difference_after_recovery(self):
         words = ["123456789", "1256799"]
@@ -279,4 +280,20 @@ class MatchingStages(unittest.TestCase):
         for shift in range(1, 9):
             result = recovery(source, records(range(shift, 100), 10), [])
             self.assertEqual((result["kind"], result["size"], result["matched"]), ("loss", shift, 64))
+            self.assertEqual(result["stop"], "limit")
         self.assertIsNone(recovery(source, records(range(9, 100), 10), []))
+
+    def test_alignment_report_evidence(self):
+        words = ["123456789", "1256799"]
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp)/"alignment.html"
+            report = json.loads(self.run_path(words, "--json", "--html", str(target), latency=30))
+            html = target.read_text(encoding="utf-8")
+        embedded = json.loads(html.split("const report=", 1)[1].split(";\n", 1)[0])
+        alignment = report["links"][0]["issue"]["alignment"]
+        self.assertEqual(embedded["links"][0]["issue"]["alignment"], alignment)
+        self.assertEqual(alignment["stop"], "difference")
+        for key, beats in [("first_match", (5, 3)), ("last_match", (7, 5)), ("next_difference", (8, 6))]:
+            pair = alignment[key]
+            self.assertEqual((pair["expected"]["beat"], pair["actual"]["beat"]), beats)
+        self.assertIn("first match at input/output edges 50 → 60", self.run_path(words, latency=30))

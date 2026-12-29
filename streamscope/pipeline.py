@@ -97,13 +97,19 @@ def recovery(inputs, outputs, history):
     count = ANCHOR
     while count < FOLLOW and agrees(i+count, j+count):
         count += 1
+    def pair(offset):
+        return dict(expected=evidence(inputs[i+offset]), actual=evidence(outputs[j+offset]))
+
     result = dict(kind=kind, size=a+b, input_beat=inputs[i][0],
-                  output_beat=outputs[j][0], matched=count)
+                  output_beat=outputs[j][0], matched=count,
+                  first_match=pair(0), last_match=pair(count-1))
     if kind == "reorder":
         result["run_lengths"] = [a, b]
     if count < FOLLOW and i+count < len(inputs) and j+count < len(outputs):
-        result["next_difference"] = dict(expected=evidence(inputs[i+count]),
-                                         actual=evidence(outputs[j+count]))
+        result["next_difference"] = pair(count)
+        result["stop"] = "difference"
+    else:
+        result["stop"] = "limit" if count == FOLLOW else "end_of_window"
     return result
 
 
@@ -399,6 +405,13 @@ def run(args):
                 issue = link["issue"]
                 print("  Inspect first" if link is first else "  Also observed", link_verdict(link), issue["reason"])
                 print("   ", issue["hint"])
+                alignment = issue.get("alignment", {})
+                if "first_match" in alignment:
+                    for key in ("first_match", "last_match", "next_difference"):
+                        if key in alignment:
+                            pair = alignment[key]
+                            print("    ", key.replace("_", " "), "at input/output edges",
+                                  pair["expected"]["edge"], "→", pair["actual"]["edge"])
                 if link is first and focus["matching_stages"]:
                     print("    Matching stages at accepted beat", focus["beat"])
                     for side, stages in focus["matching_stages"].items():

@@ -334,6 +334,9 @@ For a unique candidate, `input_beat` and `output_beat` are the first
 matching ordinals after the change. `matched` counts up to 64 consecutive
 matches from there. When both sides have another observation inside
 that window, `next_difference` records where agreement broke again.
+The offline table and JSON `first_match` and `last_match` pairs show the
+input and output evidence at both ends. The `stop` field distinguishes
+`difference`, `limit` and `end_of_window` (capture end or interruption).
 Recovery stops at reset or unknown boundaries. It checks contents and
 edge order, leaving latency limits and the original verdict unchanged.
 A missing tail alone cannot establish loss. Extend the simulation through
