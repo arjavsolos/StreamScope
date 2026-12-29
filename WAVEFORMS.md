@@ -244,6 +244,21 @@ python -m streamscope transactions example.streamscope.db --start 55 --end 95 --
 python -m streamscope transactions example.streamscope.db --interface top.m_axis --limit 0 --csv selected.csv
 ```
 
+For deep pages use the previous page's final raw tick and full stream name.
+For example, after tick 750 on `top.m_axis`, run
+
+```sh
+streamscope transactions run.streamscope.db --after 750 top.m_axis --limit 100
+```
+
+Keep other filters unchanged. The cursor excludes the specified row and
+includes later stream names at the same tick. Use the original interface
+name if CSV export added a protective apostrophe. Choose either `--after`
+or `--offset`. New databases index each stream by tick, which costs extra
+space and build time. Older databases still work. Rebuild them for the
+new index. Run `python -m benchmarks.validation.search` from the repository
+root to compare median page times on 200,000 synthetic rows.
+
 Tick bounds are inclusive in the waveform's native units. Filtering after analysis preserves the preceding stall history. The default page shows 100 rows. Use --offset and --limit for paging, --last for packet ends and --beat for a one-based transfer number. Data is the exact normalized word with disabled bytes zeroed. Wait counts consecutive stalled edges immediately before acceptance. Beat and packet numbers are per interface. Packet numbers describe observed TLAST segments in wire order without deinterleaving. An interrupted packet gets a new number after reset or unknown samples. With no TLAST signal the packet field is blank. The capture table records the clock, time unit and sampled edge count. Databases and exports may contain private payloads.
 
 ### Browse accepted transfers offline

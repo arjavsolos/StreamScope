@@ -35,6 +35,48 @@ class Database(unittest.TestCase):
         self.assertEqual(self.query("--offset","1","--limit","1")[0]["wait"],"2")
         self.assertEqual(self.query("--interface","none"),[])
 
+    def test_resume_same_tick_and_uint64(self):
+        self.save()
+        with closing(sqlite3.connect(self.db)) as db:
+            db.execute("UPDATE beats SET stream='a'")
+            db.execute("INSERT INTO beats(stream,beat,tick,wait) SELECT 'b',beat,tick,wait FROM beats")
+            db.execute("UPDATE beats SET tick=? WHERE beat=5", (str(2**64-1),))
+            db.commit()
+        rows = self.query("--limit", "0")
+        self.assertEqual(len(rows), 10)
+        for i, row in enumerate(rows):
+            page = self.query("--after", row["tick"], row["stream"])
+            self.assertEqual(page, rows[i+1:])
+        filtered = self.query("--after", rows[0]["tick"], "a", "--interface", "b",
+                              "--end", rows[0]["tick"])
+        self.assertEqual(filtered, rows[1:2])
+        self.assertEqual(self.query("--after", "0", "a", "--start", rows[4]["tick"]), rows[4:])
+        for args in [("--after", "-1", "a"), ("--after", str(2**64), "a"),
+                     ("--after", "10", "a", "--offset", "2")]:
+            with self.assertRaises(SystemExit):
+                self.query(*args)
+
+    def test_deep_page_uses_bounded_sql_work(self):
+        from streamscope.transactions import record, timestamp
+        with record(self.db) as writer:
+            writer.db.executemany("INSERT INTO beats(stream,beat,wait,tick) VALUES(?,?,0,?)",
+                                  ((name,i,timestamp(i)) for i in range(10000) for name in ("a","b")))
+            writer.db.execute("INSERT INTO capture VALUES('ns','clk',10000)")
+        from unittest.mock import patch
+        connect = sqlite3.connect
+
+        def bounded(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            # Abort a scan or sort. An indexed 20-row seek needs far fewer VM steps.
+            db.set_progress_handler(lambda: 1, 10000)
+            return db
+
+        with patch("streamscope.transactions.sqlite3.connect", bounded):
+            for flags in ([], ["--interface", "a"]):
+                page = self.query("--after", "9900", "b", "--limit", "20", *flags)
+                self.assertEqual(len(page), 20)
+                self.assertEqual(page[0]["beat"], "9901")
+
     def test_csv(self):
         self.save()
         dest=self.db.with_suffix(".csv")

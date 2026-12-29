@@ -25,6 +25,7 @@ CREATE TABLE beats(
 """
 INDEXES = """
 CREATE INDEX by_time ON beats(tick,stream);
+CREATE INDEX by_stream_time ON beats(stream,tick);
 CREATE INDEX by_packet ON beats(stream,packet,beat);
 CREATE INDEX by_data ON beats(data,tick);
 """
@@ -119,17 +120,28 @@ def parser(sub):
     p.add_argument("--start",type=int,default=0)
     p.add_argument("--end",type=int,default=2**64-1)
     p.add_argument("--limit",type=int,default=100,help="Maximum rows, 0 for all")
-    p.add_argument("--offset",type=int,default=0)
+    page = p.add_mutually_exclusive_group()
+    page.add_argument("--offset",type=int,default=0)
+    page.add_argument("--after", nargs=2, metavar=("TICK", "STREAM"),
+                      help="Resume after this tick and interface in chronological order")
     export = p.add_mutually_exclusive_group()
     export.add_argument("--csv",type=Path)
     export.add_argument("--html",type=Path)
 
 
-def search(args):
+def query(args):
     if args.start>args.end or min(args.limit,args.offset,args.min_wait)<0:
         raise ValueError("Invalid time range, wait or page")
     conditions = ["tick BETWEEN ? AND ?", "wait>=?"]
     values = [timestamp(args.start), timestamp(args.end), args.min_wait]
+    if args.after:
+        tick, name = args.after
+        cursor = timestamp(int(tick))
+        # Supply a scalar lower bound too, so a deep cursor can seek even
+        # when SQLite plans the BETWEEN predicate before the tuple filter.
+        values[0] = max(values[0], cursor)
+        conditions.append("(tick,stream) > (?,?)")
+        values.extend((cursor, name))
     for column,item in (("stream",args.interface),("packet",args.packet),("beat",args.beat),
                         ("data",None if args.data is None else hex(args.data)),
                         ("last",1 if args.last else None)):
@@ -137,6 +149,11 @@ def search(args):
             conditions.append(column+"=?")
             values.append(item)
     sql = "SELECT * FROM beats WHERE "+" AND ".join(conditions)+" ORDER BY tick,stream LIMIT ? OFFSET ?"
+    return sql, (*values, args.limit or -1, args.offset)
+
+
+def search(args):
+    sql, params = query(args)
     uri = args.database.resolve().as_uri()+"?mode=ro"
     with closing(sqlite3.connect(uri,uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
@@ -144,7 +161,7 @@ def search(args):
         if not meta:
             raise ValueError("Incomplete capture")
         print(f"Clock {meta[1]} · tick unit {meta[0]}",file=sys.stderr)
-        rows = db.execute(sql,(*values,args.limit or -1,args.offset))
+        rows = db.execute(sql, params)
         if args.html:
             table = []
             for row in rows:
