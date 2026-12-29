@@ -33,7 +33,8 @@ def decode(port, state):
 
 
 class Monitor:
-    def __init__(self, port, limit, stall_limit, packet_size, on_finding=None):
+    def __init__(self, port, limit, stall_limit, packet_size, on_finding=None, writer=None):
+        self.writer = writer
         self.on_finding = on_finding
         self.port, self.limit = port, limit
         self.controls = tuple(k for k in dict.fromkeys((*port.pins, "tstrb"))
@@ -56,6 +57,8 @@ class Monitor:
 
     def emit(self, kind, detail, row, changed=()):
         self.totals[kind] += 1
+        if self.writer is not None:
+            self.writer.finding(self.port.name, kind, detail, row, self.run, changed)
         if self.on_finding is not None:
             self.on_finding(self.port.name, row["edge"], kind, row["time"], detail)
         if len(self.events) < self.limit:
@@ -260,7 +263,7 @@ def analyze(path, *, clock=None, reset_n=None, reset_high=None, no_reset=False,
             src, dst = path_spec[:2]
             if port_aliases.get(src, src) == port_aliases.get(dst, dst) and src != dst:
                 raise ValueError(f"{src} and {dst} are aliases of the same stream")
-        monitors = [Monitor(p,limit,stall_limit,packet_size,on_finding) for p in selected]
+        monitors = [Monitor(p,limit,stall_limit,packet_size,on_finding,writer) for p in selected]
         from .pressure import Pressure
         trace = Pressure(pressure, monitors, limit) if pressure else None
         trackers = []

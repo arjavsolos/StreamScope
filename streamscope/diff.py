@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from .analyze import analyze
 from .verdict import verdict
 from .pipeline import FIELDS, byte_changes, evidence, rows
-from .transactions import record
+from .transactions import protocol_window, record
 
 
 def bit_changes(changes):
@@ -21,22 +21,6 @@ def bit_changes(changes):
                 direction = "rising" if after & mask else "falling"
                 bits[direction].append(8 * change["lane"] + offset)
     return bits
-
-
-def protocol_window(db, name, center):
-    """Include the acceptance edge, excluding prior transfers and reset intervals."""
-    edge = center["edge"]
-    previous = db.execute("SELECT edge FROM beats WHERE stream=? AND beat=?",
-                          (name, center["beat"] - 1)).fetchone()
-    boundary = db.execute("SELECT max(edge) FROM boundaries WHERE stream=? AND edge<=?",
-                          (name, edge)).fetchone()[0]
-    start = max(previous[0] if previous else 0, boundary or 0) + 1
-    rows = db.execute(
-        "SELECT edge,kind,tick,detail FROM protocol WHERE stream=? AND edge BETWEEN ? AND ? "
-        "ORDER BY edge,kind LIMIT 9", (name, start, edge)).fetchall()
-    return dict(start_edge=start, truncated=len(rows) > 8,
-                findings=[dict(edge=e, kind=k, tick=int(t), detail=d, edges_before=edge-e)
-                          for e,k,t,d in rows[:8]])
 
 
 def neighbors(db, name, beat, center, radius):
@@ -140,18 +124,9 @@ def run(args):
     mapping = json.loads(args.map.read_text(encoding="utf-8")) if args.map else None
 
     def capture(path, writer):
-        # The diff databases are disposable. Keep findings out of the public schema.
-        writer.db.execute("CREATE TABLE protocol(stream TEXT, edge INTEGER, kind TEXT, "
-                          "tick TEXT, detail TEXT, PRIMARY KEY(stream,edge,kind)) WITHOUT ROWID")
-
-        def record_finding(name, edge, kind, tick, detail):
-            if kind in ("withdrawn", "control", "payload", "qualifier"):
-                writer.db.execute("INSERT INTO protocol VALUES(?,?,?,?,?)",
-                                  (name, edge, kind, str(tick), detail))
-
         result = analyze(path, writer=writer, interfaces=args.interface, mapping=mapping,
                          clock=args.clock, reset_high=args.reset_high, reset_n=args.reset_n,
-                         no_reset=args.no_reset, limit=0, vhdl_states=args.vhdl_states, on_finding=record_finding)
+                         no_reset=args.no_reset, limit=0, vhdl_states=args.vhdl_states)
         return {p["name"]: p for p in result["streams"]}
 
     with TemporaryDirectory() as tmp, record(Path(tmp)/"a.db") as left, record(Path(tmp)/"b.db") as right:

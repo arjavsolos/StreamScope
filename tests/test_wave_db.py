@@ -80,3 +80,25 @@ class Database(unittest.TestCase):
         html=dest.read_text(encoding="utf-8")
         self.assertEqual(html.count(r"\u003c/script>"),5)
         self.assertIn("0x29",html)
+
+
+class FindingIndex(unittest.TestCase):
+    def test_index_without_windows(self):
+        from streamscope.examples import write_vcd
+        from streamscope.transactions import protocol_window
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/"capture.vcd"
+            db = path.with_suffix(".db")
+            write_vcd(path, [(1,1,0,0,15,1), (1,1,1,1,15,2), (1,1,1,1,15,3)])
+            with redirect_stdout(io.StringIO()):
+                code = main(["analyze", str(path), "--no-html", "--limit", "0",
+                             "--stall-limit", "1", "--db", str(db), "--strict"])
+            self.assertEqual(code, 1)
+            with closing(sqlite3.connect(db)) as conn:
+                events = conn.execute("SELECT edge,kind,ready,changed FROM protocol ORDER BY edge,kind")
+                self.assertEqual(list(events), [(1,"stall",0,""), (2,"control",1,"tlast"),
+                                                (2,"payload",1,"")])
+                def window(beat):
+                    return protocol_window(conn, "top.m_axis", dict(beat=beat, edge=beat+1))
+                self.assertEqual([e["kind"] for e in window(1)["findings"]], ["control","payload"])
+                self.assertEqual(window(2)["findings"], [])

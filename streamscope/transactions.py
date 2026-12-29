@@ -11,6 +11,11 @@ CREATE TABLE capture(scale TEXT, clock TEXT, edges INTEGER);
 CREATE TABLE findings(stream TEXT PRIMARY KEY, counts TEXT);
 CREATE TABLE interfaces(stream TEXT PRIMARY KEY, width INTEGER, pending INTEGER);
 CREATE TABLE aliases(stream TEXT PRIMARY KEY, canonical TEXT NOT NULL);
+CREATE TABLE protocol(
+    stream TEXT, edge INTEGER, kind TEXT, tick TEXT, detail TEXT,
+    ready INTEGER, stalled INTEGER, changed TEXT,
+    PRIMARY KEY(stream,edge,kind)
+) WITHOUT ROWID;
 CREATE TABLE boundaries(stream TEXT, edge INTEGER, reason TEXT, PRIMARY KEY(stream,edge)) WITHOUT ROWID;
 CREATE TABLE beats(
     stream TEXT, beat INTEGER, packet INTEGER, edge INTEGER, tick TEXT,
@@ -31,11 +36,33 @@ def timestamp(n):
     return f"{n:020d}"
 
 
+def protocol_window(db, name, center):
+    """Include the acceptance edge, excluding prior transfers and reset intervals."""
+    edge = center["edge"]
+    previous = db.execute("SELECT edge FROM beats WHERE stream=? AND beat=?",
+                          (name, center["beat"] - 1)).fetchone()
+    boundary = db.execute("SELECT max(edge) FROM boundaries WHERE stream=? AND edge<=?",
+                          (name, edge)).fetchone()[0]
+    start = max(previous[0] if previous else 0, boundary or 0) + 1
+    rows = db.execute(
+        "SELECT edge,kind,tick,detail FROM protocol WHERE stream=? AND edge BETWEEN ? AND ? "
+        "AND kind IN ('withdrawn','control','payload','qualifier') "
+        "ORDER BY edge,kind LIMIT 9", (name, start, edge)).fetchall()
+    return dict(start_edge=start, truncated=len(rows) > 8,
+                findings=[dict(edge=e, kind=k, tick=int(t), detail=d, edges_before=edge-e)
+                          for e,k,t,d in rows[:8]])
+
+
 class Writer:
     def __init__(self, db):
         self.db = db
         self.packets = {}
         self.open = set()
+
+    def finding(self, name, kind, detail, row, stalled, changed):
+        self.db.execute("INSERT INTO protocol VALUES(?,?,?,?,?,?,?,?)",
+                        (name, row["edge"], kind, timestamp(row["time"]), detail,
+                         row["tready"], stalled, ",".join(changed)))
 
     def sample(self, monitor, edge, tick, wait, fields, reset=False):
         name = monitor.port.name

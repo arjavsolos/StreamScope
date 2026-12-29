@@ -231,6 +231,11 @@ The first mismatch includes its output edge, one-based packet and zero-based out
 
 Add `--db run.streamscope.db` to an AXI stream analysis to create a new local SQLite file. Use a new filename for each capture. Each accepted, fully known beat is written once, independent of the event window limit. VCD and FST share this index.
 
+New databases also index each observed finding by interface, edge and kind
+in the `protocol` table, even at `--limit 0`. This includes unknown samples
+and configured limits. Large numbers of findings increase disk use. Details
+can include payload values, so treat the database like the source waveform.
+
 ```sh
 python -m streamscope demo example.vcd
 python -m streamscope analyze example.vcd --db example.streamscope.db
