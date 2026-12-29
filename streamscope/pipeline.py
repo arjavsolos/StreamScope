@@ -1,6 +1,7 @@
 """Compare ordered, transparent AXI stream stages in one capture."""
 import json
 import sqlite3
+from collections import deque
 from contextlib import closing
 from itertools import islice, zip_longest
 from .diagnosis import explain
@@ -43,30 +44,95 @@ def byte_changes(expected, actual):
     return changes
 
 
-def diagnose(a, b, left, right, previous, boundary):
+MAX_SHIFT = 8
+ANCHOR = 3
+FOLLOW = 64
+
+
+def recovery(inputs, outputs, history):
+    """Seek a unique local alignment. Keep the original mismatch authoritative."""
+    def agrees(i, j):
+        return (i < len(inputs) and j < len(outputs)
+                and inputs[i][2] <= outputs[j][2] and inputs[i][5:] == outputs[j][5:])
+
+    def anchor(i, j):
+        return all(agrees(i+k, j+k) for k in range(ANCHOR))
+
+    candidates = []
+    for size in range(1, MAX_SHIFT+1):
+        if anchor(size, 0):
+            candidates.append(("loss", size, 0))
+        if anchor(0, size):
+            repeated = (len(history) >= size and
+                        list(history)[-size:] == [r[5:] for r in outputs[:size]])
+            candidates.append(("duplication" if repeated else "insertion", 0, size))
+
+    # Two neighboring runs exchanged places. Require all fields and timing
+    # to agree under the proposed permutation, then check ordered recovery.
+    for size in range(2, MAX_SHIFT+1):
+        if not anchor(size, size):
+            continue
+        for split in range(1, size):
+            if all(agrees((j+split) % size, j) for j in range(size)):
+                candidates.append(("reorder", split, size-split))
+
+    if not candidates:
+        return None
+    # A long arm of a rotation also looks like an insertion or loss until
+    # the other arm arrives. Prefer the complete permutation only when
+    # its beats are distinct and all competing offsets describe its arms.
+    rotations = [c for c in candidates if c[0] == "reorder"]
+    if len(rotations) == 1:
+        _, first, second = rotations[0]
+        span = first + second
+        if (len({row[5:] for row in inputs[:span]}) == span
+                and all((a, b) in ((first, 0), (0, second), (first, second))
+                        for _, a, b in candidates)):
+            candidates = rotations
+    if len(candidates) > 1 or anchor(1, 1):
+        return {"kind": "ambiguous"}
+
+    kind, a, b = candidates[0]
+    i, j = (a+b, a+b) if kind == "reorder" else (a, b)
+    count = ANCHOR
+    while count < FOLLOW and agrees(i+count, j+count):
+        count += 1
+    result = dict(kind=kind, size=a+b, input_beat=inputs[i][0],
+                  output_beat=outputs[j][0], matched=count)
+    if kind == "reorder":
+        result["run_lengths"] = [a, b]
+    if count < FOLLOW and i+count < len(inputs) and j+count < len(outputs):
+        result["next_difference"] = dict(expected=evidence(inputs[i+count]),
+                                         actual=evidence(outputs[j+count]))
+    return result
+
+
+def preview(first, rows, boundary):
+    result = [first]
+    for row in islice(rows, MAX_SHIFT + FOLLOW - 1):
+        if boundary and row[2] >= boundary[0]:
+            break
+        result.append(row)
+    return result
+
+
+def diagnose(a, b, inputs, outputs, previous):
     if a is None:
         return ("possible duplicate" if previous == b[5:] else "extra output"), None
     if b is None:
         return "unmatched input at capture end", None
-    if a[5:] == b[5:]:
+    if b[2] < a[2] or a[5:] == b[5:]:
         return "output precedes input", None
 
-    def preview(first, rows):
-        result = [first]
-        for row in islice(rows, 3):
-            if boundary and row[2] >= boundary[0]:
-                break
-            result.append(row)
-        return result
-
-    inputs, outputs = preview(a, left), preview(b, right)
+    inputs, outputs = inputs[:4], outputs[:4]
     x, y = ([row[5:] for row in seq] for seq in (inputs, outputs))
 
     def aligns(u, v):
         n = min(len(u)-1, len(v))
         return n > 0 and u[1:n+1] == v[:n]
 
-    missing, extra = aligns(x, y), aligns(y, x)
+    missing = aligns(x, y) and all(u[2] <= v[2] for u, v in zip(inputs[1:], outputs))
+    extra = aligns(y, x) and all(u[2] <= v[2] for u, v in zip(inputs, outputs[1:]))
     common = min(len(x), len(y))
     # Require at least one subsequent match and feasible acceptance times.
     if (common >= 3 and x[:2] == y[1::-1] and x[2:common] == y[2:common]
@@ -92,25 +158,43 @@ def compare(db, source, sink, budget):
     boundaries = iter(db.execute(
         "SELECT edge, reason FROM boundaries WHERE stream IN (?,?) ORDER BY edge", (source, sink)))
     boundary = next(boundaries, None)
-    previous = None
+    history = deque(maxlen=MAX_SHIFT)
+    uncertain = False
     for a, b in zip_longest(left, right):
-        swap = None
+        swap = alignment = None
         while a and boundary and boundary[0] < a[2]:
-            previous = None
+            uncertain |= boundary[1] == "unknown"
+            history.clear()
             boundary = next(boundaries, None)
         if a and b and boundary and boundary[0] <= b[2]:
             reason = f"Interrupted by {boundary[1]} at edge {boundary[0]}"
         elif a is None or b is None or a[5:] != b[5:] or b[2] < a[2]:
-            reason, swap = diagnose(a, b, left, right, previous, boundary)
+            inputs = preview(a, left, boundary) if a and b else []
+            outputs = preview(b, right, boundary) if a and b else []
+            previous = history[-1] if history and (not boundary or not b or b[2] < boundary[0]) else None
+            reason, swap = diagnose(a, b, inputs, outputs, previous)
+            if uncertain and a and b and a[5:] != b[5:]:
+                reason, swap = "changed beat or alignment loss", None
+            elif a and b and a[2] <= b[2] and a[5:] != b[5:]:
+                alignment = recovery(inputs, outputs, history)
+                if alignment and alignment["kind"] == "ambiguous":
+                    reason, swap = "ambiguous shift", None
+                elif alignment and not swap:
+                    reason = {"loss": "possible dropped beats", "insertion": "possible inserted beats",
+                              "duplication": "possible duplicate", "reorder": "possible reordered runs"}[alignment["kind"]]
+                    if alignment["size"] == 1:
+                        reason = reason.removesuffix("s")
         else:
             delay = b[2] - a[2]
             result["max_latency"] = max(result["max_latency"] or 0, delay)
             if budget is None or delay <= budget:
-                previous = a[5:]
+                history.append(a[5:])
                 result["matched"] += 1
                 continue
             reason = "latency exceeded"
         result["issue"] = dict(reason=reason, expected=evidence(a), actual=evidence(b))
+        if alignment:
+            result["issue"]["alignment"] = alignment
         if swap:
             result["issue"]["swap"] = swap
         result["issue"]["hint"] = explain(result["issue"])

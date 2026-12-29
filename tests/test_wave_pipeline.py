@@ -221,3 +221,62 @@ class MatchingStages(unittest.TestCase):
     def test_output_cannot_swap_with_a_future_input(self):
         report = json.loads(self.run_path(["1234", "2134"], "--json", latency=1))
         self.assertNotIn("swap", report["links"][0]["issue"])
+
+    def test_recovery(self):
+        for source, sink, kind, size, start, matched in [
+            ("12345678", "125678", "loss", 2, (5, 3), 4),
+            ("12345678", "12342345678", "duplication", 3, (5, 8), 4),
+            ("12345678", "1299345678", "insertion", 2, (3, 5), 6),
+            ("12345678", "14523678", "reorder", 4, (6, 6), 3),
+            ("12345678", "13245678", "reorder", 2, (4, 4), 5),
+        ]:
+            with self.subTest(kind=kind, size=size):
+                report = json.loads(self.run_path([source, sink], "--json", latency=40))
+                link = report["links"][0]
+                self.assertEqual(report["verdict"], "FAIL")
+                self.assertEqual(report["focus"]["beat"], link["matched"]+1)
+                alignment = link["issue"]["alignment"]
+                self.assertEqual((alignment["kind"], alignment["size"]), (kind, size))
+                self.assertEqual((alignment["input_beat"], alignment["output_beat"]), start)
+                self.assertEqual(alignment["matched"], matched)
+                self.assertNotIn("next_difference", alignment)
+
+    def test_next_difference_after_recovery(self):
+        words = ["123456789", "1256799"]
+        report = json.loads(self.run_path(words, "--json", latency=30))
+        issue = report["links"][0]["issue"]
+        later = issue["alignment"]["next_difference"]
+        self.assertEqual((later["expected"]["beat"], later["actual"]["beat"]), (8, 6))
+        self.assertEqual(issue["expected"]["beat"], 3)
+        self.assertIn("next difference", self.run_path(words, latency=30))
+
+    def test_recovery_limits(self):
+        for source, sink, latency, gap in [
+            ("123456", "1256", 40, None),
+            ("12345678", "125678", 1, None),
+            ("12345678", "125678", 30, ("b", 75)),
+        ]:
+            with self.subTest(latency=latency, gap=gap):
+                report = json.loads(self.run_path([source, sink], "--json", latency=latency, gap=gap))
+                self.assertNotIn("alignment", report["links"][0]["issue"])
+        repeated = json.loads(self.run_path(["1234343434", "1343434"], "--json", latency=80))
+        self.assertEqual(repeated["links"][0]["issue"]["alignment"], {"kind": "ambiguous"})
+
+    def test_full_rotation_outweighs_a_partial_shift(self):
+        report = json.loads(self.run_path(["1234567", "2341567"], "--json", latency=30))
+        issue = report["links"][0]["issue"]
+        self.assertEqual(issue["alignment"]["run_lengths"], [1, 3])
+
+    def test_no_recovery_after_unknown(self):
+        result = self.run_path(["12345678", "125678"], "--json", gap=("a", 5), latency=30)
+        self.assertNotIn("alignment", json.loads(result)["links"][0]["issue"])
+
+    def test_search_and_follow_bounds(self):
+        from streamscope.pipeline import recovery
+        def records(words, delay):
+            return [(i+1, 0, i+delay, 0, 0, word) for i, word in enumerate(words)]
+        source = records(range(100), 0)
+        for shift in range(1, 9):
+            result = recovery(source, records(range(shift, 100), 10), [])
+            self.assertEqual((result["kind"], result["size"], result["matched"]), ("loss", shift, 64))
+        self.assertIsNone(recovery(source, records(range(9, 100), 10), []))

@@ -25,6 +25,22 @@ def explain(issue):
         return "Check stage order, clock selection and whether capture started with data in flight."
     if reason == "unmatched input at capture end":
         return "Extend capture through pipeline drain before treating the missing output as loss."
+    alignment = issue.get("alignment")
+    if alignment and alignment["kind"] == "ambiguous":
+        return "Multiple explanations fit the observed transfers. Check repeated values and capture more context."
+    if alignment and "swap" not in issue:
+        size = alignment["size"]
+        action = {"loss": "missing input", "duplication": "repeated output",
+                  "insertion": "extra output", "reorder": "reordered"}[alignment["kind"]]
+        unit = "beat" if size == 1 else "beats"
+        hint = (f"Possible {action} span of {size} {unit}. "
+                f"Input beat {alignment['input_beat']} and output beat {alignment['output_beat']} "
+                f"start a run of {alignment['matched']} matching transfers.")
+        if "next_difference" in alignment:
+            later = alignment["next_difference"]
+            hint += (f" Check input beat {later['expected']['beat']} and output beat "
+                     f"{later['actual']['beat']} for the next difference.")
+        return hint
     if reason == "possible adjacent swap":
         swap = issue["swap"]
         return (f"Input beats {a['beat']} and {swap['second_input']['beat']} appear in reverse "

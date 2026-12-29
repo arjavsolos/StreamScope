@@ -317,7 +317,27 @@ remains ambiguous. The JSON issue includes the second pair and the number
 of following matches in `swap`. This hint does not prove the RTL reordered
 data. The mismatch still fails the ordered path check.
 
-Use the existing byte or transform checks for width or payload changes.
+### Recovering alignment after a pipeline mismatch
+
+For a transparent, ordered link, the first mismatch remains a failure.
+The optional JSON field `links[].issue.alignment` describes a possible
+explanation. StreamScope checks offsets of one through eight transfers
+and exchanges of two adjacent runs totaling up to eight transfers. It
+requires three consecutive matches across every recorded field with
+feasible input and output edge order. An extra run counts as a possible
+duplication only if it repeats the immediately preceding matched run.
+A complete exchange of distinct beats takes precedence over a partial
+shift explained by that exchange. Competing explanations otherwise
+produce `kind: ambiguous`.
+
+For a unique candidate, `input_beat` and `output_beat` are the first
+matching ordinals after the change. `matched` counts up to 64 consecutive
+matches from there. When both sides have another observation inside
+that window, `next_difference` records where agreement broke again.
+Recovery stops at reset or unknown boundaries. It checks contents and
+edge order, leaving latency limits and the original verdict unchanged.
+A missing tail alone cannot establish loss. Extend the simulation through
+drain. Use the existing byte or transform checks for width or payload changes.
 
 Add `--strict` to `pipeline` to fail on any recorded finding for a named
 stage, including configured stall and packet checks. JSON separates these
