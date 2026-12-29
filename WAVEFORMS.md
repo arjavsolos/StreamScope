@@ -322,6 +322,26 @@ remains ambiguous. The JSON issue includes the second pair and the number
 of following matches in `swap`. This hint does not prove the RTL reordered
 data. The mismatch still fails the ordered path check.
 
+### Investigate a failing stage
+
+Run `pipeline --strict` or use **Compare path** in the workspace. The
+stage observations in the report distinguish two kinds of evidence.
+
+- Input and output events belong to the focused link. Each side shows
+  up to eight protocol observations after the previous accepted transfer
+  or latest interruption through the acceptance edge. Zero
+  `edges_before` means the event coincided with acceptance.
+- Separate interface events can reveal a withdrawn offer even when all
+  accepted words match. Each stage contributes its first protocol
+  violation, falling back to a configured limit and then an unknown
+  sample. The report skips repeats of linked events and shows at most
+  eight separate events.
+
+The JSON `investigation` includes observed edges, ticks, signal details
+and suggested RTL checks. Timing does not prove causation. A missing
+event does not rule out a data error. Rebuild older databases with
+`analyze --db` to get event timing. Their original counts still apply.
+
 ### Recovering alignment after a pipeline mismatch
 
 For a transparent, ordered link, the first mismatch remains a failure.

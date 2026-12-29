@@ -297,3 +297,71 @@ class MatchingStages(unittest.TestCase):
             pair = alignment[key]
             self.assertEqual((pair["expected"]["beat"], pair["actual"]["beat"]), beats)
         self.assertIn("first match at input/output edges 50 → 60", self.run_path(words, latency=30))
+
+
+class StageInvestigation(unittest.TestCase):
+    def inspect(self, sequence, strict=True, legacy=False):
+        from streamscope.examples import write_vcd
+        with tempfile.TemporaryDirectory() as root:
+            wave = Path(root)/"capture.vcd"
+            db, html = wave.with_suffix(".db"), wave.with_suffix(".html")
+            write_vcd(wave, sequence)
+            # One source transfer on the first edge, followed by idle cycles.
+            raw = wave.read_text(encoding="ascii").replace("$upscope", """$var wire 1 q s_tvalid $end
+$var wire 1 w s_tready $end
+$var wire 32 y s_tdata $end
+$var wire 1 l s_tlast $end
+$upscope""").replace("#0 0!", "#0 0! 1q 1w b1010 y 1l").replace("#10 0!", "#10 0! 0q")
+            wave.write_text(raw, encoding="ascii")
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["analyze", str(wave), "--no-html", "--limit", "0",
+                                       "--db", str(db)]), 0)
+            if legacy:
+                with closing(sqlite3.connect(db)) as conn:
+                    conn.execute("DROP TABLE protocol")
+            args = ["pipeline", str(db), "top.s", "top.m_axis"]
+            if strict:
+                args.append("--strict")
+            with redirect_stdout(io.StringIO()) as out:
+                code = main([*args, "--json", "--html", str(html)])
+            report = json.loads(out.getvalue())
+            self.assertEqual(code, int(not report["passed"]))
+            data = html.read_text(encoding="utf-8")
+            embedded = json.loads(data.split("const report=", 1)[1].split(";\n", 1)[0])
+            self.assertEqual(embedded["investigation"], report["investigation"])
+            return report
+
+    def test_acceptance_finding(self):
+        report = self.inspect([(1,1,0,0,15,10), (1,1,1,1,15,11)])
+        control, payload = report["investigation"]["events"]
+        self.assertEqual(report["verdict"], "FAIL")
+        self.assertEqual((control["role"], control["stage"]), ("output", "top.m_axis"))
+        self.assertIn("TLAST", control["diagnosis"]["check"])
+        self.assertEqual((payload["edge"], payload["tick"], payload["edges_before"]), (2,15,0))
+        self.assertIn("FIFO read pointer", payload["diagnosis"]["check"])
+
+    def test_withdrawal_without_mismatch(self):
+        rows = [(1,1,0,1,15,10), (1,0,0,0,15,0), (1,1,1,1,15,10)]
+        report = self.inspect(rows)
+        self.assertIsNone(report["focus"])
+        event, = report["investigation"]["events"]
+        self.assertEqual((event["role"], event["edge"], event["kind"]), ("interface", 2, "withdrawn"))
+        self.assertNotIn("edges_before", event)
+        self.assertEqual(self.inspect(rows, strict=False)["verdict"], "PASS")
+        legacy = self.inspect(rows, legacy=True)
+        self.assertFalse(legacy["investigation"]["indexed"])
+        self.assertEqual(legacy["verdict"], "FAIL")
+
+    def test_silent_corruption_and_clean(self):
+        corrupted = self.inspect([(1,1,1,1,15,11)])
+        self.assertEqual(corrupted["verdict"], "FAIL")
+        self.assertEqual(corrupted["investigation"]["events"], [])
+        clean = self.inspect([(1,1,1,1,15,10)])
+        self.assertEqual(clean["verdict"], "PASS")
+        self.assertIsNone(clean["investigation"])
+
+    def test_withdrawal_preceding_wrong_word(self):
+        report = self.inspect([(1,1,0,1,15,10), (1,0,0,0,15,0), (1,1,1,1,15,11)])
+        event, = report["investigation"]["events"]
+        self.assertEqual((event["role"], event["edges_before"]), ("output", 1))
+        self.assertEqual(event["kind"], "withdrawn")

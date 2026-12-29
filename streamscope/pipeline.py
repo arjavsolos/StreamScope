@@ -4,7 +4,8 @@ import sqlite3
 from collections import deque
 from contextlib import closing
 from itertools import islice, zip_longest
-from .diagnosis import explain
+from .diagnosis import explain, explain_stream
+from .transactions import protocol_window
 from .verdict import classify
 
 FIELDS = ("data", "keep", "strb", "last", "tid", "dest", "user")
@@ -303,7 +304,61 @@ def outcome(links, findings):
                     "INCONCLUSIVE" in states, "FAIL" in states)
 
 
-def render(db, links, findings, args, focus, trace):
+def investigate(db, names, links, focus, findings, indexed):
+    """Explain strict findings separately from the ordered transfer verdict."""
+    if not indexed:
+        return dict(indexed=False, events=[], truncated=False)
+    events = []
+    truncated = False
+
+    def event(name, edge, kind, role):
+        tick, detail, ready, stalled, changed = db.execute(
+            "SELECT tick,detail,ready,stalled,changed FROM protocol "
+            "WHERE stream=? AND edge=? AND kind=?", (name, edge, kind)).fetchone()
+        diagnosis = explain_stream(kind, dict(edge=edge, tready=ready), stalled,
+                                   changed.split(",") if changed else ())
+        return dict(stage=name, edge=edge, tick=int(tick), kind=kind, role=role,
+                    detail=detail, diagnosis=diagnosis)
+
+    if focus and focus["verdict"] == "FAIL":
+        issue = links[focus["index"]]["issue"]
+        for role, name, center in (("input", focus["source"], issue["expected"]),
+                                   ("output", focus["sink"], issue["actual"])):
+            if not center:
+                continue
+            window = protocol_window(db, name, center)
+            truncated |= window["truncated"]
+            for item in window["findings"]:
+                entry = event(name, item["edge"], item["kind"], role)
+                entry["edges_before"] = item["edges_before"]
+                events.append(entry)
+
+    # A dropped VALID can leave all accepted words intact. Keep independent
+    # evidence clearly separated from transfer windows, including when a
+    # different stage fails earlier in the capture.
+    linked = {(e["stage"], e["edge"], e["kind"]) for e in events}
+    independent = []
+    for name in names:
+        counts = findings.get(name, {})
+        for kinds in (("withdrawn", "payload", "control", "qualifier"),
+                      ("stall", "packet"), ("unknown",)):
+            if any(counts.get(kind) for kind in kinds):
+                break
+        else:
+            continue
+        marks = ",".join("?" for _ in kinds)
+        first = db.execute(
+            f"SELECT edge,kind FROM protocol WHERE stream=? AND kind IN ({marks}) "
+            "ORDER BY edge,kind LIMIT 1", (name, *kinds)).fetchone()
+        if first and (name, *first) not in linked:
+            independent.append((first[0], name, first[1]))
+    truncated |= len(independent) > 8
+    for edge, name, kind in sorted(independent)[:8]:
+        events.append(event(name, edge, kind, "interface"))
+    return dict(indexed=True, events=events, truncated=truncated)
+
+
+def render(db, links, findings, args, focus, trace, investigation):
     from pathlib import Path
 
     panels = []
@@ -327,7 +382,7 @@ def render(db, links, findings, args, focus, trace):
             return [safe(item) for item in value]
         return str(value) if isinstance(value, int) and abs(value) >= 2**53 else value
 
-    report = dict(focus=focus, trace=trace, verdict=outcome(links, findings), links=panels, findings=findings, strict=args.strict, budget=args.max_latency)
+    report = dict(focus=focus, trace=trace, investigation=investigation, verdict=outcome(links, findings), links=panels, findings=findings, strict=args.strict, budget=args.max_latency)
     data = json.dumps(safe(report)).replace("<", r"\u003c")
     template = Path(__file__).with_name("pipeline.html").read_text(encoding="utf-8")
     with args.html.open("x", encoding="utf-8") as output:
@@ -383,9 +438,11 @@ def inspect_path(args, window=None):
             focus["matching_stages"] = matching_stages(db, links, focus, trace)
         if window is not None:
             attach_windows(trace, window)
+        investigation = (investigate(db, names, links, focus, findings, "protocol" in tables)
+                         if args.strict and (focus or findings) else None)
         if args.html:
-            render(db, links, findings, args, focus, trace)
-    return dict(focus=focus, trace=trace, links=links, findings=findings,
+            render(db, links, findings, args, focus, trace, investigation)
+    return dict(focus=focus, trace=trace, links=links, findings=findings, investigation=investigation,
                 verdict=outcome(links, findings), passed=focus is None and not findings)
 
 
@@ -423,6 +480,17 @@ def run(args):
                         print("   ", side, "beat", row["beat"], "packet", row["packet"],
                               "edge", row["edge"], "tick", row["tick"],
                               *(f"{key}={row[key]}" for key in fields))
+        review = report["investigation"]
+        if review and not review["indexed"]:
+            print("Rebuild with analyze --db for event timing.")
+        if review and review["events"]:
+            print("Stage observations (timing alone cannot establish cause)")
+            for event in review["events"]:
+                print(" ", event["role"], event["stage"], "edge", event["edge"],
+                      "tick", event["tick"], event["kind"], event["detail"])
+                print("   ", event["diagnosis"]["check"])
+            if review["truncated"]:
+                print("  Additional observations omitted.")
         for name, counts in findings.items():
             print("Interface findings", name, counts)
     return int(not passed)

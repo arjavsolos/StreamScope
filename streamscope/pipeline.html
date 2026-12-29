@@ -32,6 +32,8 @@ caption{text-align:left;padding:14px 0 6px;font:600 15px system-ui}
 #samples .at{background:#874518}
 #samples td.high{border-top:3px solid #65efd2}
 #samples td.low{border-bottom:3px solid #65efd2}
+#alerts details{padding:10px 14px;border-left:3px solid #217d76;background:white;margin:8px 0}
+#alerts summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
 </style>
 <header><div><strong>StreamScope / Pipeline</strong><span id="status"></span></div></header>
 <main><h1>Transfer path</h1><p id="scope"></p><div id="alerts"></div>
@@ -57,6 +59,23 @@ for(const [name,counts] of Object.entries(findings)){
 if(report.focus){
  const f=report.focus;
  add(get('#alerts'),'p','Inspect first · '+f.source+' → '+f.sink+' · beat '+f.beat+' · '+f.reason,'hint');
+}
+const review=report.investigation;
+if(review&&!review.indexed)add(get('#alerts'),'p','Rebuild with analyze --db for event timing.');
+if(review?.events.length){
+ const box=add(get('#alerts'),'section');
+ add(box,'h2','Stage observations');
+ add(box,'p','Input and output observations cover the interval since the previous transfer or boundary. Separate interface findings may be unrelated. Timing alone cannot establish cause.');
+ for(const e of review.events){
+  const d=e.diagnosis, card=add(box,'details');
+  card.open=review.events.length===1||e.role!=='interface';
+  const when=e.role==='interface'?'Separate interface finding':e.role+' · '+(e.edges_before?e.edges_before+' edges before acceptance':'at acceptance');
+  add(card,'summary',e.stage+' · edge '+e.edge+' · '+e.kind+' · '+when);
+  add(card,'p',d.category+' · tick '+e.tick+' · '+e.detail);
+  if(d.evidence)add(card,'p',d.evidence);
+  add(card,'p',d.check,'hint');
+ }
+ if(review.truncated)add(box,'p','Additional observations omitted.');
 }
 function showSamples(item,button){
  const box=get('#samples');
