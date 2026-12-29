@@ -547,16 +547,24 @@ Use `--directory .` to put temporary storage on the current volume.
 ```sh
 python -m streamscope.scale --mb 100
 python -m streamscope.scale --mb 100 --fabric
+python -m streamscope.scale --mb 100 --partial
+python -m streamscope.scale --mb 100 --packed
 python -m streamscope.scale --mb 1000 --fabric
 python -m streamscope.scale --mb 10000 --fabric
 ```
 
-Both profiles drive one 32-bit stream with one stalled cycle per transfer.
+The dense and fabric profiles drive one 32-bit stream with one stalled cycle per transfer.
 The final transfer changes a held byte. Each run checks the edge, transfer,
 stall and byte counts, plus exactly one payload finding at the final edge.
 The fabric profile also toggles a separate 8192-bit vector every cycle.
 The parser reads this signal but skips its value during analysis. Dense
 captures have many more active edges per MB.
+
+The partial profile uses a 512-bit stream with 63 enabled byte lanes
+and compact binary literals. Add `--packed` to any profile to put all
+value changes on one line. The VCD reader splits 65,536-character blocks,
+carrying incomplete tokens across reads. Memory still depends on the
+longest token, signal declarations and selected report windows.
 
 JSON reports decimal bytes and MB/s, rising edges/s, elapsed analysis time
 and peak process RSS in MiB on Linux and macOS (null elsewhere). RSS includes

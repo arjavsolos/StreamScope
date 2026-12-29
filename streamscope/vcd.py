@@ -1,10 +1,36 @@
 """Stream digital VCD changes in timestamp groups, preserving four-state bits."""
 import re
 from functools import lru_cache
+from itertools import chain
 from dataclasses import dataclass
 
 _VHDL_BITS = str.maketrans("uwhl-", "xxxxx")
 _VALID_BITS = re.compile("[01xz]+").fullmatch
+
+
+def token_blocks(stream):
+    """Split by whitespace without materializing arbitrarily long VCD lines."""
+    if not hasattr(stream, "read"):
+        yield from map(str.split, stream)
+        return
+    partial = []
+    while chunk := stream.read(65536):
+        words = chunk.split()
+        if partial:
+            if not chunk[0].isspace():
+                if len(words) == 1 and not chunk[-1].isspace():
+                    partial.append(chunk)
+                    continue
+                partial.append(words[0])
+                words[0] = "".join(partial)
+            else:
+                yield ("".join(partial),)
+            partial.clear()
+        if not chunk[-1].isspace():
+            partial.append(words.pop())
+        yield words
+    if partial:
+        yield ("".join(partial),)
 
 
 @dataclass
@@ -28,7 +54,7 @@ class VCD:
         return bits
 
     def __init__(self, file):
-        self.tokens = (token for line in file for token in line.split())
+        self.tokens = chain.from_iterable(token_blocks(file))
         self.scale = "ticks"
         self.names = {}
         self.widths = {}
@@ -156,9 +182,10 @@ class VCD:
                     delta[code] = first if width == 1 else first.zfill(width)
                 continue
             if first == "#":
-                if dumping or not token[1:].isascii() or not token[1:].isdigit():
+                digits = token[1:]
+                if dumping or not digits.isascii() or not digits.isdigit():
                     raise ValueError(f"Invalid timestamp or unfinished dump at tick {now}")
-                stamp = int(token[1:])
+                stamp = int(digits)
                 if stamp < now:
                     raise ValueError("VCD timestamps went backwards")
                 if stamp != now:

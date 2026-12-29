@@ -1,5 +1,6 @@
 """Single-clock stream diagnostics. Keep only bounded fault windows."""
 from math import isfinite
+from functools import lru_cache
 from hashlib import sha256
 from .verdict import classify, verdict
 from collections import Counter, deque
@@ -15,6 +16,15 @@ def value(bits):
     return None if "x" in bits or "z" in bits else int(bits, 2)
 
 
+@lru_cache(maxsize=32)
+def byte_mask(active):
+    """Expand each enabled lane into eight bits, keeping lane zero at the LSB."""
+    return int.from_bytes(format(active, "b").encode("ascii").translate(_EXPAND), "big")
+
+
+_EXPAND = bytes.maketrans(b"01", bytes((0, 255)))
+
+
 def decode(port, state):
     fields = {k: value(state.get(code, "x")) for k, code in port.pins.items() if k != "tdata"}
     fields.setdefault("tkeep", (1 << (port.width//8))-1)
@@ -22,10 +32,14 @@ def decode(port, state):
     fields.setdefault("tlast", 0)
     active = (fields["tkeep"] or 0) & (fields["tstrb"] or 0)
     data = state.get(port.pins["tdata"], "x").rjust(port.width, "x")
-    # Disabled lanes can contain unknowns, so only decode a full word at once.
+    word = value(data)
     if active == (1 << (port.width//8))-1:
-        fields["tdata"] = value(data)
+        fields["tdata"] = word
         return fields
+    if word is not None:
+        fields["tdata"] = word & byte_mask(active)
+        return fields
+    # Disabled lanes can contain unknowns. Inspect only enabled bytes.
     lanes = [value(data[-8*(i+1):len(data)-8*i]) if active >> i & 1 else 0
              for i in range(port.width//8)]
     fields["tdata"] = None if None in lanes else sum(b << (8*i) for i,b in enumerate(lanes))

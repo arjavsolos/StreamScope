@@ -21,3 +21,11 @@ class Scale(unittest.TestCase):
             usage.return_value.free = 50_000_000
             with self.assertRaisesRegex(ValueError, "Insufficient"):
                 measure(10000, True)
+
+    def test_packed_partial(self):
+        result = measure(1, False, packed=True, partial=True)
+        self.assertTrue(result["packed"])
+        self.assertEqual(result["workload"], "partial")
+        self.assertEqual(result["fault_edge"], result["edges"])
+        with self.assertRaises(ValueError):
+            measure(1, True, partial=True)
