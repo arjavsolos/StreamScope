@@ -259,6 +259,11 @@ space and build time. Older databases still work. Rebuild them for the
 new index. Run `python -m benchmarks.validation.search` from the repository
 root to compare median page times on 200,000 synthetic rows.
 
+The HTML exporter writes batches of 128 rows and retains the 50,000-row
+limit. Opening the report in a browser still loads the exported data.
+Use CSV for larger exports. Temporary waveform comparisons skip the
+secondary search indexes because they use the primary transfer keys.
+
 Tick bounds are inclusive in the waveform's native units. Filtering after analysis preserves the preceding stall history. The default page shows 100 rows. Use --offset and --limit for paging, --last for packet ends and --beat for a one-based transfer number. Data is the exact normalized word with disabled bytes zeroed. Wait counts consecutive stalled edges immediately before acceptance. Beat and packet numbers are per interface. Packet numbers describe observed TLAST segments in wire order without deinterleaving. An interrupted packet gets a new number after reset or unknown samples. With no TLAST signal the packet field is blank. The capture table records the clock, time unit and sampled edge count. Databases and exports may contain private payloads.
 
 ### Browse accepted transfers offline

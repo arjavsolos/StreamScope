@@ -129,7 +129,8 @@ def run(args):
                          no_reset=args.no_reset, limit=0, vhdl_states=args.vhdl_states)
         return {p["name"]: p for p in result["streams"]}
 
-    with TemporaryDirectory() as tmp, record(Path(tmp)/"a.db") as left, record(Path(tmp)/"b.db") as right:
+    with TemporaryDirectory() as tmp, record(Path(tmp)/"a.db", indexes=False) as left, \
+            record(Path(tmp)/"b.db", indexes=False) as right:
         old = capture(args.baseline, left)
         new = capture(args.current, right)
         results = [compare_port(name, old.get(name), new.get(name), left.db, right.db,

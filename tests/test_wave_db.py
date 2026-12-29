@@ -144,3 +144,46 @@ class FindingIndex(unittest.TestCase):
                     return protocol_window(conn, "top.m_axis", dict(beat=beat, edge=beat+1))
                 self.assertEqual([e["kind"] for e in window(1)["findings"]], ["control","payload"])
                 self.assertEqual(window(2)["findings"], [])
+
+
+class ExportScale(unittest.TestCase):
+    def test_batch_boundaries_and_uint64(self):
+        import json
+        from streamscope.transactions import export_html, timestamp
+        with tempfile.TemporaryDirectory() as root:
+            for size in (0, 127, 128, 129, 257):
+                path = Path(root)/f"{size}.html"
+                rows = (("</script>", n, 1, n, timestamp(2**64-1), 0, "0xff")
+                        for n in range(size))
+                export_html(path, ("ns", "c</script>"), rows)
+                text = path.read_text(encoding="utf-8")
+                payload = text.split("const [clock,unit,rows]=", 1)[1].split(";\n", 1)[0]
+                self.assertNotIn("<", payload)
+                clock, scale, result = json.loads(payload)
+                self.assertEqual((clock, scale), ("c</script>", "ns"))
+                self.assertEqual([r[1] for r in result], list(range(size)))
+                self.assertTrue(all(r[4] == str(2**64-1) for r in result))
+
+    def test_export_limit_cleanup_and_exclusive_create(self):
+        from itertools import repeat
+        from streamscope.transactions import export_html
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/"big.html"
+            with self.assertRaisesRegex(ValueError, "50000"):
+                export_html(path, ("ns","clk"), repeat(("a",1,1,1,"5"), 50001))
+            self.assertFalse(path.exists())
+            path.write_text("existing", encoding="ascii")
+            with self.assertRaises(FileExistsError):
+                export_html(path, ("ns","clk"), [])
+            self.assertEqual(path.read_text(encoding="ascii"), "existing")
+
+    def test_disposable_database_still_has_primary_lookup(self):
+        from streamscope.transactions import record
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/"temporary.db"
+            with record(path, indexes=False) as writer:
+                writer.db.execute("INSERT INTO beats(stream,beat) VALUES('a',1)")
+            with closing(sqlite3.connect(path)) as db:
+                indexes = list(db.execute("PRAGMA index_list(beats)"))
+                self.assertEqual([row[3] for row in indexes], ["pk"])
+                self.assertEqual(db.execute("SELECT beat FROM beats WHERE stream='a'").fetchone(), (1,))

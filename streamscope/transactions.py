@@ -1,5 +1,6 @@
 """Indexed, local storage for accepted AXI stream transfers."""
 import csv
+from itertools import islice
 import json
 import sqlite3
 import sys
@@ -92,7 +93,7 @@ class Writer:
 
 
 @contextmanager
-def record(path):
+def record(path, *, indexes=True):
     if path is None:
         yield None
         return
@@ -102,7 +103,10 @@ def record(path):
         with closing(sqlite3.connect(path)) as db:
             db.executescript(SCHEMA)
             yield Writer(db)
-            db.executescript(INDEXES)
+            if indexes:
+                db.executescript(INDEXES)
+            else:
+                db.commit()
     except BaseException:
         path.unlink(missing_ok=True)
         raise
@@ -152,6 +156,33 @@ def query(args):
     return sql, (*values, args.limit or -1, args.offset)
 
 
+def export_html(path, meta, rows):
+    """Write bounded batches, including for wide payloads and deep pages."""
+    template = Path(__file__).with_name("table.html").read_text(encoding="utf-8")
+    prefix, suffix = template.split("/*DATA*/")
+
+    def encode(value):
+        return json.dumps(value, separators=(",", ":")).replace("<", r"\u003c")
+
+    file = path.open("x", encoding="utf-8")
+    try:
+        with file:
+            file.write(prefix + "[" + encode(meta[1]) + "," + encode(meta[0]) + ",[")
+            count = 0
+            while batch := list(islice(rows, 128)):
+                if count + len(batch) > 50000:
+                    raise ValueError("Narrow the query to 50000 rows for HTML or use CSV")
+                if count:
+                    file.write(",")
+                values = [(*row[:4], str(int(row[4])), *row[5:]) for row in batch]
+                file.write(encode(values)[1:-1])
+                count += len(batch)
+            file.write("]]" + suffix)
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+
+
 def search(args):
     sql, params = query(args)
     uri = args.database.resolve().as_uri()+"?mode=ro"
@@ -163,15 +194,7 @@ def search(args):
         print(f"Clock {meta[1]} · tick unit {meta[0]}",file=sys.stderr)
         rows = db.execute(sql, params)
         if args.html:
-            table = []
-            for row in rows:
-                if len(table)>=50000:
-                    raise ValueError("Narrow the query to 50000 rows for HTML or use CSV")
-                table.append((*row[:4],str(int(row[4])),*row[5:]))
-            data = json.dumps([meta[1],meta[0],table],separators=(",",":")).replace("<",r"\u003c")
-            template = Path(__file__).with_name("table.html").read_text(encoding="utf-8")
-            with args.html.open("x",encoding="utf-8") as file:
-                file.write(template.replace("/*DATA*/",data))
+            export_html(args.html, meta, rows)
             return
         target = args.csv.open("x",newline="",encoding="utf-8") if args.csv else nullcontext(sys.stdout)
         with target as file:
