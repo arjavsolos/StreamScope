@@ -67,7 +67,9 @@ button:disabled{opacity:.65;cursor:default}
 <section><h2>Transaction timeline</h2>
 <label>Direction <select id="dir"><option value="">Both</option><option value="ar">Read</option><option value="aw">Write</option></select></label>
 <label>ID <input id="id" size="6"></label> <label>Byte address <input id="addr" placeholder="0x20aa" size="14"></label>
-<button id="clear">Clear filters</button><p id="count"></p>
+<label>Minimum cycles <input type="number" id="cycles" min="0" step="1" style="width:7em"></label>
+<label><input type="checkbox" id="issues"> Read findings or response errors only</label>
+<button id="clear">Clear filters</button><p role="status" id="count"></p>
 <div id="list"><table><thead><tr><th>Burst</th><th>ID</th><th>Start</th><th>Beats</th><th>Edges</th><th>Cycles</th><th>Timeline</th></tr></thead><tbody id="rows"></tbody></table></div>
 </section></main>
 <script>
@@ -261,14 +263,22 @@ function select(t,beat,findingEdge){
  const bad=$('map').querySelector('.focusBeat')||$('map').querySelector('.fault');
  $('map').scrollLeft=bad?bad.offsetLeft-$('map').offsetLeft:0;
 }
-function clearFilters(){for(const k of ['dir','id','addr'])$(k).value=''}
+const filterIds=['dir','id','addr','cycles'];
+function clearFilters(){
+ for(const k of filterIds)$(k).value='';
+ $('issues').checked=false;
+}
 function draw(focus,beat,findingEdge){
  $('rows').replaceChildren();
  const address=$('addr').value.trim(),id=$('id').value.trim();
  const valid=v=>!v||/^(0x[0-9a-f]+|[0-9]+)$/i.test(v);
- const list=tx.filter(t=>(!$('dir').value||t.channel===$('dir').value)&&valid(id)&&valid(address)&&
+ const validRange=$('cycles').validity.valid&&Number.isSafeInteger(Number($('cycles').value));
+ const minimum=Number($('cycles').value);
+ const list=tx.filter(t=>validRange&&t.cycles>=minimum&&
+   (!$('issues').checked||t.errors>0||faults.has(t))&&(!$('dir').value||t.channel===$('dir').value)&&valid(id)&&valid(address)&&
    (!id||BigInt(id)===BigInt(t.id))&&(!address||covers(t,BigInt(address))));
- text('count',list.length+' matching bursts');
+ text('count',!validRange?'Enter a nonnegative whole number of cycles.':
+   !valid(address)||!valid(id)?'Use decimal or hexadecimal ID and address values.':list.length+' matching bursts');
  const current=list.includes(focus)?focus:list[0];
  if(current)select(current,beat,findingEdge);else{$('trace').hidden=true;$('map').replaceChildren();text('info','No matching burst')}
  for(const t of list){
@@ -285,7 +295,7 @@ function draw(focus,beat,findingEdge){
  const chosen=$('rows').querySelector('.chosen');
  $('list').scrollTop=chosen?chosen.offsetTop-$('rows').offsetTop:0;
 }
-for(const k of ['dir','id','addr'])$(k).oninput=()=>draw();
+for(const k of [...filterIds,'issues'])$(k).oninput=()=>draw();
 $('clear').onclick=()=>{clearFilters();draw()};
 if(findings.length)showFinding(0);else draw();
 </script></html>

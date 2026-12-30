@@ -167,6 +167,31 @@ def check(page, url, clean, mixed):
     expect(report.locator("#port")).to_have_value("1")
 
 
+def check_memory(page):
+    from test_wave_axi4 import MemoryBus
+
+    fixture = MemoryBus()
+    try:
+        wave = fixture.trace(dict(awvalid=1, wvalid=1, wlast=1, wstrb=15, wdata=3),
+                             dict(bvalid=1), dict(arvalid=1),
+                             dict(rvalid=1, rlast=1, rdata=7))
+        page.locator("#reset").click()
+        page.locator("#mode").select_option("memory")
+        page.locator("#readback").check()
+        page.set_input_files("#file", wave)
+        report = page.frame_locator("#frame")
+        expect(report.locator("#rows tr")).to_have_count(2)
+        report.locator("#issues").check()
+        expect(report.locator("#rows tr")).to_have_count(1)
+        expect(report.locator("#rows")).to_contain_text("Read")
+        report.locator("#cycles").fill("100")
+        expect(report.locator("#rows tr")).to_have_count(0)
+        report.locator("#clear").click()
+        expect(report.locator("#rows tr")).to_have_count(2)
+    finally:
+        fixture.doCleanups()
+
+
 def main():
     with server() as http, sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
         clean = Path(tmp) / "clean.vcd"
@@ -191,6 +216,7 @@ $upscope""")
                 print(f"Checking {width}px workspace", flush=True)
                 try:
                     check(page, "http://" + http.host, clean, mixed)
+                    check_memory(page)
                 finally:
                     if errors:
                         print(errors, flush=True)
