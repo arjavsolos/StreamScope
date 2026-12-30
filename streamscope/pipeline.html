@@ -34,10 +34,19 @@ caption{text-align:left;padding:14px 0 6px;font:600 15px system-ui}
 #samples td.low{border-bottom:3px solid #65efd2}
 #alerts details{padding:10px 14px;border-left:3px solid #217d76;background:white;margin:8px 0}
 #alerts summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+.linkTools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-block:14px}
+.linkTools button{width:auto;min-width:0;padding:8px 12px}
+.linkTools button:disabled{opacity:.5;cursor:default}
+nav{position:relative}
 </style>
 <header><div><strong>StreamScope / Pipeline</strong><span id="status"></span></div></header>
 <main><h1>Transfer path</h1><p id="scope"></p><div id="alerts"></div>
 <section id="trace" hidden></section>
+<div class="linkTools">
+<button id="previousLink">← Previous link</button>
+<span id="linkPosition" role="status"></span>
+<button id="nextLink">Next link →</button>
+</div>
 <nav aria-label="Pipeline links"></nav><article aria-live="polite"></article></main>
 <script>
 const report=/*REPORT*/;
@@ -167,6 +176,14 @@ function showAlignment(a){
  add(panel,'p',stop[a.stop]+' The original mismatch still fails this link.');
 }
 function show(i){
+ get('#linkPosition').textContent='Link '+(i+1)+' of '+links.length;
+ get('#previousLink').disabled=i===0;
+ get('#nextLink').disabled=i===links.length-1;
+ get('#previousLink').onclick=()=>show(i-1);
+ get('#nextLink').onclick=()=>show(i+1);
+ // Move the strip horizontally without scrolling the embedding workspace.
+ const card=nav.children[i];
+ nav.scrollLeft=card.offsetLeft-(nav.clientWidth-card.offsetWidth)/2;
  const {source,sink,issue,context}=links[i];
  Array.from(nav.children).forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
  panel.replaceChildren();
@@ -214,5 +231,5 @@ links.forEach((l,i)=>{
 });
 const selected=Math.max(first,0);
 show(selected);
-nav.children[selected].scrollIntoView({block:'nearest',inline:'nearest'});
+
 </script></html>
