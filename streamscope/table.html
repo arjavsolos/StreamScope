@@ -14,6 +14,12 @@ td,th{text-align:right;padding:10px 14px;border-bottom:1px solid #e0eaed}
 th{position:sticky;top:0;background:#204253;color:white}td:first-child,th:first-child{text-align:left}
 tr:hover{background:#ebf8f6}tr.end{background:#e1f5ef}td.wait{color:#953813;font-weight:bold}
 #count{margin-right:auto}footer{margin-top:15px}small{font-size:13px;color:#4f6672}
+#inspect{padding:12px 16px;background:#102e40;color:white;border-radius:10px;margin-bottom:12px}
+#inspect dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));gap:10px;margin:0}
+#inspect dt{color:#97ded5;font-size:12px}
+#inspect dd{margin:0;font:14px/1.6 monospace;overflow-wrap:anywhere}
+td button{padding:4px 9px;font:inherit;color:#006158}
+td button[aria-pressed=true]{background:#006158;color:white}
 </style>
 <header><nav><strong>StreamScope / Transactions</strong><span id="clock"></span></nav></header>
 <main><h1>Accepted transfers</h1><p>Each row is a clock edge where VALID and READY were high. Green rows end a packet. Wait counts preceding stalled clocks.</p>
@@ -27,6 +33,7 @@ tr:hover{background:#ebf8f6}tr.end{background:#e1f5ef}td.wait{color:#953813;font
 <label>Boundary<select id="boundary"><option value="">All beats</option><option value="last">Packet endings</option><option value="other">Explicit LAST low</option></select></label>
 <button id="clear">Reset</button></section>
 <section><span id="count" role="status"></span><button id="prev">Previous</button><button id="next">Next</button></section>
+<div hidden id="inspect" aria-live="polite"></div>
 <article><table><thead><tr id="cols"></tr></thead><tbody id="body"></tbody></table></article>
 <footer><small>Local snapshot · Only exported rows are searchable. Data and masks are hexadecimal. Disabled bytes display as zero.</small></footer></main>
 <script>
@@ -34,17 +41,38 @@ const [clock,unit,rows]=/*DATA*/;
 const el=id=>document.getElementById(id);
 el("clock").textContent=clock+" · "+unit+" per tick";
 for(const name of new Set(rows.map(r=>r[0])))el("port").add(new Option(name,name));
-for(const key of ["Interface","Beat","Packet","Edge","Tick","Wait","Data","Keep","Strb","Last","ID","Dest","User"]){
+const columns=["Interface","Beat","Packet","Edge","Tick","Wait","Data","Keep","Strb","Last","ID","Dest","User"];
+for(const key of columns){
  const th=document.createElement("th");th.textContent=key;el("cols").append(th)
 }
 let offset=0,hits=rows;
 function render(){
  const page=hits.slice(offset,offset+50);
+ el("inspect").hidden=true;
  el("body").replaceChildren();
  for(const row of page){
   const tr=el("body").insertRow();
   if(row[9])tr.className="end";
   row.forEach((v,i)=>{const cell=tr.insertCell();cell.textContent=v??"—";if(i===5&&v)cell.className="wait"})
+  const button=document.createElement("button");
+  button.textContent=row[0];
+  button.setAttribute("aria-label","Inspect "+row[0]+" beat "+row[1]);
+  button.setAttribute("aria-pressed","false");
+  button.onclick=()=>{
+   const panel=el("inspect"),open=button.getAttribute("aria-pressed")==="true";
+   for(const other of el("body").querySelectorAll("button"))other.setAttribute("aria-pressed","false");
+   panel.hidden=open;
+   if(open)return;
+   button.setAttribute("aria-pressed","true");
+   const list=document.createElement("dl");
+   columns.forEach((title,i)=>{
+    const group=document.createElement("div"),key=document.createElement("dt"),value=document.createElement("dd");
+    key.textContent=title;value.textContent=row[i]??"—";
+    group.append(key,value);list.append(group);
+   });
+   panel.replaceChildren(list);
+  };
+  tr.cells[0].replaceChildren(button);
  }
  el("count").textContent=(hits.length? (offset+1)+"–"+(offset+page.length)+" of ":"")+hits.length+" matches · "+rows.length+" exported";
  el("prev").disabled=offset===0;el("next").disabled=offset+50>=hits.length;

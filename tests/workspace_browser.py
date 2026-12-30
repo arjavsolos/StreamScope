@@ -91,7 +91,11 @@ def check(page, url, clean, mixed):
             raise AssertionError("Workspace overflow")
 
     page.get_by_role("button", name="Transactions").click()
+    report.locator("#body button").first.click()
+    expect(report.locator("#inspect dd")).to_have_count(13)
+    expect(report.locator("#inspect")).to_contain_text("top.m_axis")
     report.locator("#boundary").select_option("last")
+    expect(report.locator("#inspect")).to_be_hidden()
     expect(report.locator("#body tr")).to_have_count(2)
     report.locator("#start").fill("25")
     report.locator("#end").fill("10")
