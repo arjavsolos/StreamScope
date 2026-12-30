@@ -90,6 +90,15 @@ def check(page, url, clean, mixed):
         if frame.evaluate("document.documentElement.scrollWidth > innerWidth"):
             raise AssertionError("Workspace overflow")
 
+    page.get_by_role("button", name="Transactions").click()
+    report.locator("#boundary").select_option("last")
+    expect(report.locator("#body tr")).to_have_count(2)
+    report.locator("#start").fill("25")
+    report.locator("#end").fill("10")
+    expect(report.locator("#count")).to_contain_text("Through tick must")
+    report.locator("#clear").click()
+    expect(report.locator("#body tr")).to_have_count(5)
+
     page.locator("#reset").click()
     page.locator("#example").click()
     expect(report.locator("#status")).to_have_text("FAIL")

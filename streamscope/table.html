@@ -24,8 +24,9 @@ tr:hover{background:#ebf8f6}tr.end{background:#e1f5ef}td.wait{color:#953813;font
 <label>Minimum wait<input id="wait" type="number" min="0"></label>
 <label>From tick<input id="start" inputmode="numeric"></label>
 <label>Through tick<input id="end" inputmode="numeric"></label>
+<label>Boundary<select id="boundary"><option value="">All beats</option><option value="last">Packet endings</option><option value="other">Explicit LAST low</option></select></label>
 <button id="clear">Reset</button></section>
-<section><span id="count"></span><button id="prev">Previous</button><button id="next">Next</button></section>
+<section><span id="count" role="status"></span><button id="prev">Previous</button><button id="next">Next</button></section>
 <article><table><thead><tr id="cols"></tr></thead><tbody id="body"></tbody></table></article>
 <footer><small>Local snapshot · Only exported rows are searchable. Data and masks are hexadecimal. Disabled bytes display as zero.</small></footer></main>
 <script>
@@ -53,12 +54,19 @@ function filter(){
  offset=0;
  const val=id=>el(id).value.trim();
  try{
+  const unsigned=/^(?:[0-9]+|0x[0-9a-f]+)$/i;
+  if(["word","start","end"].some(k=>val(k)&&!unsigned.test(val(k)))||
+     ["packet","wait"].some(k=>!el(k).validity.valid||(val(k)&&!Number.isSafeInteger(+val(k)))))throw Error();
   const word=val("word")?"0x"+BigInt(val("word")).toString(16):"";
-  const lo=BigInt(val("start")||0),hi=BigInt(val("end")||"18446744073709551615");
-  hits=rows.filter(r=>(!val("port")||r[0]===val("port"))&&(!word||word===r[6])&&
-    (!val("packet")||Number(val("packet"))===r[2])&&r[5]>=Number(val("wait"))&&BigInt(r[4])>=lo&&BigInt(r[4])<=hi);
+  const lo=BigInt(val("start")||0),hi=val("end")?BigInt(val("end")):null;
+  if(hi!==null&&hi<lo){
+   hits=[];render();el("count").textContent="Through tick must be at least From tick.";return
+  }
+  const boundary=val("boundary");
+  hits=rows.filter(r=>(!boundary||(r[9]!=null&&Boolean(r[9])===(boundary==="last")))&&(!val("port")||r[0]===val("port"))&&(!word||word===r[6])&&
+    (!val("packet")||Number(val("packet"))===r[2])&&r[5]>=Number(val("wait"))&&BigInt(r[4])>=lo&&(hi===null||BigInt(r[4])<=hi));
   render()
- }catch{hits=[];render();el("count").textContent="Enter an integer or hexadecimal payload and integer ticks."}
+ }catch{hits=[];render();el("count").textContent="Use unsigned decimal or hex for payload and ticks, whole numbers for packet (1+) and wait (0+)."}
 }
 for(const field of document.querySelectorAll("input,select"))field.oninput=filter;
 el("clear").onclick=()=>{for(const field of document.querySelectorAll("input,select"))field.value="";filter()};
