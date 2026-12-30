@@ -50,17 +50,32 @@ iframe{display:block;width:100%;height:calc(100dvh - 210px);min-height:520px;bor
 #path button{padding:6px 9px;background:transparent;border:0;font-size:17px}
 #path button:hover{background:#cce6e4}
 #path:empty{display:none}
+#intro{display:grid;grid-template-columns:1fr minmax(235px,36%);align-items:center;gap:24px;background:linear-gradient(110deg,#0c2436,#133b4a);border-radius:16px;padding:clamp(18px,3vw,36px);color:white}
+#intro p{color:#c3dbe5;margin-bottom:0}
+#intro small{display:block;letter-spacing:.15em;font:600 12px monospace;color:#75e6ce;margin-bottom:10px}
+#intro svg{width:100%;background:linear-gradient(90deg,#a3ccd61a 1px,transparent 1px) 0 0/12.5% 100%;font:12px monospace;fill:#bcd5df}
+main{margin:32px auto}
+#drop .examples{margin-top:22px;border-top:1px solid var(--line);padding-top:18px}
+.examples button{display:grid;gap:4px;text-align:left}
+.examples small{color:var(--muted);font-weight:400}
+@media(max-width:740px){#intro{grid-template-columns:1fr}#intro svg{display:none}}
 </style>
 <header><svg style="margin:0" width="38" height="28" viewBox="0 0 38 28"><path d="M0 20H8V6H18V20H28V6H38" fill="none" stroke="#68dbc6" stroke-width="4"/></svg><strong>StreamScope</strong><span>● Local workspace</span><button hidden id="reset">New capture</button></header>
 <div id="status" role="status"></div>
 <main id="home">
-<h1>Inspect a simulation</h1>
-<p>Find stalled transfers, compare payloads and trace a pipeline. Your waveform stays on this computer.</p>
+<section id="intro"><div><small>WAVEFORM ANALYSIS</small><h1>Inspect a simulation</h1>
+<p>Find stalled transfers, compare payloads and trace a pipeline. Your waveform stays on this computer.</p></div>
+<svg viewBox="0 0 320 116" role="img" aria-label="Example stall. VALID stays high while READY is low for two cycles.">
+<rect x="144" y="22" width="80" height="80" fill="#ffc36a" opacity=".13"/>
+<text x="151" y="15" fill="#ffd082">STALL × 2</text>
+<text y="49">VALID</text><text y="92">READY</text>
+<path stroke="#68dbc6" stroke-width="3" fill="none" d="M64 56H104V32H264V56H314 M64 74H144V98H224V74H314"/>
+</svg></section>
 <div id="setup">
 <div id="drop"><svg width="100" height="50" viewBox="0 0 100 50"><path stroke="#008577" stroke-width="3" fill="none" d="M0 14H20V3H55V14H80V3H100M0 42H34V30H64V42H90V30H100"/></svg>
 <h2>Drop a VCD waveform here</h2>
 <p>Uncompressed VCD up to 100 MiB · Use the CLI for larger or FST files</p>
-<input type="file" id="file" accept=".vcd" hidden><div class="row"><button class="primary" id="pick">Choose VCD</button> <button id="demo">Try fault demo</button><button id="example">Try pipeline demo</button></div></div>
+<input type="file" id="file" accept=".vcd" hidden><div class="row"><button class="primary" id="pick">Choose VCD</button></div><div class="row examples" id="examples"><button id="demo">Try fault demo<small>Inspect a stalled beat</small></button><button id="example">Try pipeline demo<small>Locate a changed byte</small></button></div></div>
 <section id="settings"><h2>Capture settings</h2>
 <label>Analysis <select id="mode"><option value="stream">AXI4-Stream</option><option value="memory">AXI4 memory</option></select></label>
 <div id="mem" hidden>
@@ -176,7 +191,7 @@ $('pick').onclick=()=>$('file').click();
 $('file').onchange=e=>{if(e.target.files.length)analyze(e.target.files[0])};
 $('example').onclick=()=>analyze('pipeline');
 $('demo').onclick=()=>analyze(null);
-$('mode').onchange=()=>{const m=$('mode').value==='memory';$('mem').hidden=!m;$('axis').hidden=m;$('demo').hidden=$('example').hidden=m};
+$('mode').onchange=()=>{const m=$('mode').value==='memory';$('mem').hidden=!m;$('axis').hidden=m;$('examples').hidden=m};
 $('mode').onchange();
 $('reset').onclick=()=>location.reload();
 $('drop').ondragover=e=>{e.preventDefault();$('drop').classList.add('over')};
