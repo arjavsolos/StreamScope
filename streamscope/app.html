@@ -46,8 +46,8 @@ iframe{display:block;width:100%;height:calc(100dvh - 210px);min-height:520px;bor
 }
 #path{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:0;max-width:100%}
 #path li{display:flex;align-items:center;background:#e8f2f5;border-radius:7px;max-width:100%;padding-left:9px}
-#path span{min-width:0;margin-right:6px}
-#path button{padding:6px 9px;background:transparent;border:0;font-size:17px}
+#path span{min-width:0;flex:1;margin-right:6px}
+#path button{min-width:44px;min-height:44px;touch-action:manipulation;padding:6px 9px;background:transparent;border:0;font-size:17px}
 #path button:hover{background:#cce6e4}
 #path:empty{display:none}
 #intro{display:grid;grid-template-columns:1fr minmax(235px,36%);align-items:center;gap:24px;background:linear-gradient(110deg,#0c2436,#133b4a);border-radius:16px;padding:clamp(18px,3vw,36px);color:white}
@@ -106,6 +106,7 @@ function summary(data){
  $('status').textContent=data.verdict+' · '+(data.pipeline_verdict?'Path '+data.pipeline_verdict+' · Interfaces '+data.interface_verdict+' · ':'')+$('status').textContent;
 }
 function edit(){
+ path();
  if(current?.reports.Pipeline){
   delete current.reports.Pipeline;
   current.pipeline_verdict=null;
@@ -114,7 +115,17 @@ function edit(){
   $('tabs').querySelectorAll('button').forEach(b=>{if(b.textContent==='Pipeline')b.remove()});
   show(current,'Diagnostics');
  }
- path();
+}
+function changeStage(name,delta){
+ const index=stages.indexOf(name);
+ if(busy||index<0||index+delta<0||index+delta>=stages.length)return;
+ const order=stages.slice();
+ order.splice(index,1);
+ if(delta)order.splice(index+delta,0,name);
+ stages=order;
+ edit();
+ const target=$('path').children[Math.min(index+delta,order.length-1)];
+ (target?.querySelector('button:not(:disabled)')||$('stage')).focus({preventScroll:true});
 }
 function path(){
  const path=$('path');
@@ -128,13 +139,8 @@ function path(){
    button.textContent=symbol;
    button.setAttribute('aria-label',action+' '+name);
    button.disabled=busy||i+delta<0||i+delta>=stages.length;
-   button.onclick=()=>{
-    const [stage]=stages.splice(i,1);
-    if(delta)stages.splice(i+delta,0,stage);
-    edit();
-    const target=path.children[Math.min(i+delta,stages.length-1)];
-    (target?.querySelector('button:not(:disabled)')||$('stage')).focus();
-   };
+   button.type='button';
+   button.onclick=()=>changeStage(name,delta);
    item.append(button);
   }
   path.append(item);

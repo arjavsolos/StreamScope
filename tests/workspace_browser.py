@@ -95,7 +95,9 @@ def check(page, url, clean, mixed):
     expect(report.locator("#samples b")).to_contain_text("top.buffer · accepted at edge 8")
     expect(report.locator("#samples tr").filter(has_text="TDATA").locator(".at")).to_have_text("0x12340005")
     expect(page.locator("#add")).to_be_disabled()
-    page.get_by_role("button", name="Move earlier top.output").click()
+    earlier = page.get_by_role("button", name="Move earlier top.output")
+    earlier.scroll_into_view_if_needed()
+    earlier.click()
     expect(page.locator("#path li").nth(1)).to_contain_text("top.output")
     expect(page.locator("#tabs")).not_to_contain_text("Pipeline")
     expect(page.locator("#status")).not_to_contain_text("Path FAIL")
@@ -150,7 +152,12 @@ $upscope""")
                                         has_touch=width < 600, is_mobile=width < 600)
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
-                check(page, "http://" + http.host, clean, mixed)
+                print(f"Checking {width}px workspace", flush=True)
+                try:
+                    check(page, "http://" + http.host, clean, mixed)
+                finally:
+                    if errors:
+                        print(errors, flush=True)
                 if errors:
                     raise AssertionError(errors)
                 page.close()
