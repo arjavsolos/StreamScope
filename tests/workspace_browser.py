@@ -13,6 +13,8 @@ from streamscope.examples import demo, write_vcd
 def check(page, url, clean, mixed):
     page.goto(url)
     page.locator("#demo").click()
+    expect(page.locator("#metrics b").nth(2)).to_have_text("5")
+    expect(page.locator("#metrics b").nth(3)).to_have_text("2")
     report = page.frame_locator("#frame")
     expect(report.locator("#location")).to_contain_text("Data changed · edge 8")
     expect(report.locator("#evidence")).to_contain_text("Backpressure began at edge 7.")

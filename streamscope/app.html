@@ -59,6 +59,11 @@ main{margin:32px auto}
 .examples button{display:grid;gap:4px;text-align:left}
 .examples small{color:var(--muted);font-weight:400}
 @media(max-width:740px){#intro{grid-template-columns:1fr}#intro svg{display:none}}
+#metrics{display:flex;flex-wrap:wrap;background:#10283a;color:white;padding:0 3% 12px;gap:8px}
+#metrics div{flex:1 1 125px;background:#19394d;padding:9px 14px;border-radius:8px}
+#metrics small{display:block;color:#b6d3df}
+#metrics b{font:600 19px/1.5 monospace;color:#83ebd6}
+#metrics .attention b{color:#ffbf91}
 </style>
 <header><svg style="margin:0" width="38" height="28" viewBox="0 0 38 28"><path d="M0 20H8V6H18V20H28V6H38" fill="none" stroke="#68dbc6" stroke-width="4"/></svg><strong>StreamScope</strong><span>● Local workspace</span><button hidden id="reset">New capture</button></header>
 <div id="status" role="status"></div>
@@ -94,6 +99,7 @@ main{margin:32px auto}
 </section></div>
 </main>
 <section hidden id="workspace">
+<div id="metrics" role="group" aria-label="Capture overview"></div>
 <div id="bar" class="row"><select aria-label="Pipeline stage" id="stage"></select><button id="add">Add stage</button><ol id="path" aria-label="Comparison order"></ol><button id="clear">Clear</button><label>Cycles per link <input id="budget" type="number" min="0" max="9007199254740991" step="1" placeholder="No limit" style="width:118px"></label><button class="primary" id="compare">Compare path</button></div>
 <nav id="tabs"><span id="range">Start edge <input id="start" type="number" min="1" value="1" style="width:100px"> <button id="load">Load window</button></span><a id="download" download>Save report</a></nav>
 <iframe title="Analysis report" sandbox="allow-scripts" id="frame"></iframe></section>
@@ -101,6 +107,19 @@ main{margin:32px auto}
 const $=id=>document.getElementById(id);
 let source, stages=[], busy=false, url, current;
 function summary(data){
+ const metrics=$('metrics');
+ metrics.replaceChildren();
+ const items=data.reports.Memory?[['Completed bursts',data.total],['Recorded findings',data.findings]]:
+ [['Clock edges',data.edges],['Distinct interfaces',data.ports.length],['Transfers',data.total],['Interface findings',data.findings]];
+ if(data.pipeline_verdict)items.push(['Path verdict',data.pipeline_verdict]);
+ for(const [title,value] of items){
+  const card=document.createElement('div'),label=document.createElement('small'),number=document.createElement('b');
+  label.textContent=title;
+  number.textContent=typeof value==='number'?value.toLocaleString():value;
+  if((title.endsWith('findings')&&value)||value==='FAIL'||value==='INCONCLUSIVE')card.className='attention';
+  card.append(label,number);
+  metrics.append(card);
+ }
  $('status').textContent=data.reports.Memory?source.name+' · '+data.total+' completed bursts · '+data.findings+' findings recorded':[source==='pipeline'?'Pipeline demo':source?.name||'Fault demo',data.edges+' edges',data.findings+' interface findings',data.total+' transfers across distinct interfaces'+(data.aliases?' · '+data.aliases+' aliases excluded from totals':'')+(data.rows>50000?' (table shows first 50,000 rows)':'')].join(' · ');
  $('status').dataset.state=data.verdict;
  $('status').textContent=data.verdict+' · '+(data.pipeline_verdict?'Path '+data.pipeline_verdict+' · Interfaces '+data.interface_verdict+' · ':'')+$('status').textContent;
