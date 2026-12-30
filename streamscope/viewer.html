@@ -102,7 +102,7 @@ body.embedded main{padding-top:6px}
 <b id="position" aria-live="polite"></b>
 <input type="range" id="seek" aria-label="Cursor B">
 <div id="viewport" tabindex="0" role="region" aria-label="Waveform grid" aria-describedby="keys"><table id="grid"></table></div>
-<small id="keys">Tap a cell or use ← → in the grid to move B. Hold Shift to move A. Unknown bits appear as X or Z. Raw data includes masked lanes.</small>
+<small id="keys">Tap a cell or use ← → in the grid to move B. Home and End jump to the limits. Page Up and Page Down move by one window. Hold Shift to move A. Unknown bits appear as X or Z. Raw data includes masked lanes.</small>
 <div id="outside"></div></article>
 <div id="cards"></div>
 <details><summary>Performance across interfaces</summary>
@@ -256,11 +256,21 @@ function waveViewer(w){
  get("edge").onkeydown=e=>{if(e.key==="Enter")get("go").click()};
  get("swap").onclick=()=>{[anchor,cursor]=[cursor,anchor];paint()};
  get("viewport").onkeydown=e=>{
-   if(e.altKey||e.ctrlKey||e.metaKey||!["ArrowLeft","ArrowRight"].includes(e.key))return;
+   if(e.altKey||e.ctrlKey||e.metaKey)return;
+   const at=e.shiftKey?anchor:cursor;
+   let target;
+   switch(e.key){
+    case "ArrowLeft":target=at-1;break;
+    case "ArrowRight":target=at+1;break;
+    case "PageUp":target=at-span;break;
+    case "PageDown":target=at+span;break;
+    case "Home":target=w.start;break;
+    case "End":target=end;break;
+    default:return;
+   }
    e.preventDefault();
-   const delta=e.key==="ArrowLeft"?-1:1;
-   if(e.shiftKey){anchor=Math.max(w.start,Math.min(end,anchor+delta));paint()}
-   else move(cursor+delta);
+   if(e.shiftKey){anchor=Math.max(w.start,Math.min(end,target));paint()}
+   else move(target);
  };
  get("seek").min=w.start;get("seek").max=end;
  get("seek").oninput=e=>move(Number(e.target.value));
