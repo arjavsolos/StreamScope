@@ -153,6 +153,22 @@ def check(page, url, clean, mixed):
     page.locator("#reset").click()
     page.set_input_files("#file", clean)
     expect(report.locator("#detail")).to_contain_text("No findings")
+    start = page.locator("#start")
+    expect(start).to_have_attribute("max", "10")
+    start.fill("11")
+    page.locator("#load").click()
+    expect(page.locator("#start:invalid")).to_have_count(1)
+    expect(report.locator("#extent")).to_contain_text("Sampled edges 1–10")
+    page.route("**/*", lambda route: route.fulfill(
+        status=400, content_type="application/json", body='{"error":"Window unavailable"}'
+    ), times=1)
+    start.fill("4")
+    page.locator("#load").click()
+    expect(page.locator("#status")).to_contain_text("Showing the previous report")
+    expect(report.locator("#extent")).to_contain_text("Sampled edges 1–10")
+    expect(page.locator("#load")).to_be_enabled()
+    page.locator("#load").click()
+    expect(report.locator("#extent")).to_contain_text("Sampled edges 4–10")
     expect(report.locator("#review")).to_be_hidden()
     expect(report.locator("#diagnosis")).to_be_hidden()
 
