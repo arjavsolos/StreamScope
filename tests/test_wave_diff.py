@@ -282,3 +282,11 @@ $enddefinitions $end
         event = port["first_excess"]["withdrawn"]
         self.assertEqual((event["edge"], event["tick"]), (4,35))
         self.assertIn("Count exceeded baseline at edge 4", self.run_diff())
+
+    def test_packet_position_after_last(self):
+        prefix = [(1,1,1,1,15,1), (1,1,1,0,15,2)]
+        write_vcd(self.old, prefix + [(1,1,1,1,15,3)])
+        write_vcd(self.new, prefix + [(1,1,1,1,15,4)])
+        row = self.result()["first_divergence"]["sites"][0]["current"]
+        self.assertEqual((row["beat"], row["packet"], row["packet_beat"]), (3,2,2))
+        self.assertIn("Captured packet 2 beat 2", self.run_diff())

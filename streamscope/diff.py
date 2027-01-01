@@ -66,13 +66,22 @@ def compare_port(name, old, new, left, right, strict, context=2):
     rates = [p["performance"]["data_bytes_per_cycle"] for p in (old,new)]
     waits = [a["longest"], b["longest"]]
     timing = mismatch = None
+    previous_packet = [None, None]
+    packet_beats = [0, 0]
     for x, y in zip_longest(rows(left, name), rows(right, name)):
+        for i, row in enumerate((x, y)):
+            if row and row[1] is not None:
+                packet_beats[i] = packet_beats[i] + 1 if previous_packet[i] == row[1] else 1
+                previous_packet[i] = row[1]
         if x and y and timing is None and (x[2], x[4]) != (y[2], y[4]):
             timing = dict(beat=x[0], edges=[x[2],y[2]], waits=[x[4],y[4]])
         if x is None or y is None or x[5:] != y[5:]:
             fields = ([k for k,u,v in zip(FIELDS, x[5:], y[5:]) if u != v]
                       if x and y else ["transfer count"])
             mismatch = dict(fields=fields, baseline=evidence(x), current=evidence(y))
+            for i, side in enumerate(("baseline", "current")):
+                if mismatch[side] and packet_beats[i]:
+                    mismatch[side]["packet_beat"] = packet_beats[i]
             break
     incomplete_reasons = {}
     for side, port in (("baseline", old), ("current", new)):
@@ -219,6 +228,8 @@ def run(args):
                     else:
                         print("   ", side, "beat", row["beat"], "edge", row["edge"],
                               "tick", row["tick"], *(f"{k}={row[k]}" for k in issue["fields"] if k in row))
+                        if "packet_beat" in row:
+                            print("      Captured packet", row["packet"], "beat", row["packet_beat"])
                     if "protocol" in issue:
                         window = issue["protocol"][side]
                         for event in window["findings"]:
