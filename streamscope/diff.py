@@ -170,6 +170,9 @@ def first_divergence(results):
 
 
 def run(args):
+    outputs = [p for p in (args.html, args.junit) if p is not None]
+    if len({p.resolve() for p in outputs}) != len(outputs) or any(p.exists() for p in outputs):
+        raise ValueError("Choose distinct new output files for comparison reports")
     if args.max_drift is not None and args.max_drift < 0:
         raise ValueError("--max-drift must be nonnegative")
     if not 0 <= args.context <= 32:
@@ -197,6 +200,9 @@ def run(args):
     status = verdict(any(p["verdict"] == "FAIL" for p in results), not passed)
     first = first_divergence(results)
     report = dict(passed=passed, verdict=status, streams=results, first_divergence=first)
+    if args.junit:
+        from .diff_reports import junit_report, save
+        save(args.junit, junit_report(report))
     if args.html:
         from .diff_reports import html_report, save
         save(args.html, html_report(report))

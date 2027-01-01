@@ -57,6 +57,7 @@ def main(argv=None):
     reset.add_argument("--reset-high")
     reset.add_argument("--reset-n")
     reset.add_argument("--no-reset", action="store_true")
+    waves.add_argument("--junit", type=Path, help="Write a new JUnit XML comparison report")
     waves.add_argument("--html", type=Path, help="Write a new offline comparison report")
     waves.add_argument("--json", action="store_true")
     waves.add_argument("--context", type=int, default=2, metavar="N",

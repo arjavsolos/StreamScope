@@ -108,3 +108,43 @@ def details(port):
         yield "<details><summary>Nearby transfers</summary>"
         yield table(["Capture", "Position", *keys], nearby)
         yield "</details>"
+
+
+def junit_report(report):
+    """Keep incomplete evidence visible as CI errors, separate from failures."""
+    import re
+    from xml.etree import ElementTree as ET
+
+    def clean(value):
+        return re.sub(r"[^\x09\x0a\x0d\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]", "�", value)
+
+    streams = report["streams"]
+    suite = ET.Element("testsuite", name="StreamScope.diff", tests=str(len(streams)),
+                       failures=str(sum(p["verdict"] == "FAIL" for p in streams)),
+                       errors=str(sum(p["verdict"] == "INCONCLUSIVE" for p in streams)))
+    for port in streams:
+        case = ET.SubElement(suite, "testcase", classname="StreamScope.diff", name=clean(port["name"]))
+        if port["passed"]:
+            continue
+        status = port["verdict"]
+        reason = port.get("error") or ", ".join(port["reasons"])
+        node = ET.SubElement(case, "error" if status == "INCONCLUSIVE" else "failure",
+                             type=status, message=clean(reason))
+        lines = [status + " · " + reason]
+        for side, causes in port.get("incomplete_reasons", {}).items():
+            if causes:
+                lines.append(side + " · " + ", ".join(causes))
+        issue = port.get("first_mismatch")
+        if issue:
+            label = "Mismatch" if issue["confirmed"] else "Uncertain alignment"
+            lines.append(label + " · " + ", ".join(issue["fields"]))
+            for side in ("baseline", "current"):
+                row = issue[side]
+                if row:
+                    lines.append(f'{side} beat {row["beat"]} edge {row["edge"]} tick {row["tick"]}')
+                else:
+                    lines.append(side + " · no corresponding transfer")
+        if port.get("timing_breach"):
+            lines.append("Timing budget exceeded at beat " + str(port["timing_breach"]["beat"]))
+        node.text = clean("\n".join(lines))
+    return ET.tostring(suite, encoding="unicode", xml_declaration=True)

@@ -349,3 +349,22 @@ $enddefinitions $end
             self.assertIn(needle, page)
         self.assertNotIn("Nearby transfers", html_report(json.loads(
             self.run_diff("--json", "--context", "0"))))
+
+    def test_junit_distinguishes_incomplete(self):
+        from xml.etree import ElementTree as ET
+        beat = (1,1,1,1,15,1)
+        for label, rows, code, tag in [
+                ("good", [beat], 0, None), ("diff", [(1,1,1,1,15,2)], 1, "failure"),
+                ("pending", [beat, (1,1,0,1,15,3)], 1, "error")]:
+            write_vcd(self.old, [beat])
+            write_vcd(self.new, rows)
+            xml = self.old.with_name(label + ".xml")
+            self.run_diff("--junit", str(xml), code=code)
+            suite = ET.parse(xml).getroot()
+            case, = suite.findall("testcase")
+            self.assertEqual(case.get("name"), "top.m_axis")
+            self.assertEqual([e.tag for e in case], [tag] if tag else [])
+            if tag == "failure":
+                self.assertIn("edge 1", case.find(tag).text)
+            self.old.unlink()
+            self.new.unlink()
