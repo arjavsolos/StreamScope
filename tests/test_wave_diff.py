@@ -302,3 +302,12 @@ $enddefinitions $end
             self.assertEqual(report["streams"][0]["first_mismatch"]["reset_edge"], 2)
             self.old.unlink()
             self.new.unlink()
+
+    def test_drift_limit_checks_later_beats(self):
+        beat, idle = (1,1,1,1,15,42), (1,0,1,0,15,0)
+        write_vcd(self.old, [beat, beat, idle, idle])
+        write_vcd(self.new, [idle, beat, idle, beat])
+        self.run_diff("--max-drift", "2", code=0)
+        port, = json.loads(self.run_diff("--json", "--max-drift", "1"))["streams"]
+        self.assertEqual(port["first_timing_change"]["beat"], 1)
+        self.assertEqual(port["timing_breach"]["beat"], 2)

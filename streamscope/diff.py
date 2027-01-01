@@ -42,7 +42,7 @@ def neighbors(db, name, beat, center, radius):
     return result
 
 
-def compare_port(name, old, new, left, right, strict, context=2):
+def compare_port(name, old, new, left, right, strict, context=2, max_drift=None):
     if not old or not new or old["width"] != new["width"]:
         return dict(name=name, passed=False, error="Interface added, missing or resized")
     if old["signals"] != new["signals"]:
@@ -65,7 +65,8 @@ def compare_port(name, old, new, left, right, strict, context=2):
             excess[kind] = dict(edge=row[0], tick=int(row[1]), detail=row[2])
     rates = [p["performance"]["data_bytes_per_cycle"] for p in (old,new)]
     waits = [a["longest"], b["longest"]]
-    timing = mismatch = None
+    timing = mismatch = breach = None
+    drift_limit = 0 if strict else max_drift
     resets = iter(left.execute(
         "SELECT edge FROM boundaries WHERE stream=? AND reason='reset' ORDER BY edge", (name,)))
     boundary = next(resets, None)
@@ -78,6 +79,10 @@ def compare_port(name, old, new, left, right, strict, context=2):
                 previous_packet[i] = row[1]
         if x and y and timing is None and (x[2], x[4]) != (y[2], y[4]):
             timing = dict(beat=x[0], edges=[x[2],y[2]], waits=[x[4],y[4]])
+        if x and y and drift_limit is not None and breach is None:
+            drift = max(abs(x[2]-y[2]), abs(x[4]-y[4]))
+            if drift > drift_limit:
+                breach = dict(beat=x[0], edges=[x[2], y[2]], waits=[x[4], y[4]], limit=drift_limit)
         if x and y:
             while boundary and boundary[0] < min(x[2], y[2]):
                 boundary = next(resets, None)
@@ -103,7 +108,7 @@ def compare_port(name, old, new, left, right, strict, context=2):
     incomplete = any(incomplete_reasons.values())
     gates = {"incomplete": incomplete, "finding_growth": growth, "transfer_mismatch": mismatch,
              "throughput_drop": rates[1] < rates[0], "stall_growth": waits[1] > waits[0],
-             "timing_change": strict and timing}
+             "timing_change": breach}
     reasons = [key for key, triggered in gates.items() if triggered]
     # An interrupted capture can lose a transaction and shift every later ordinal.
     gaps = [db.execute("SELECT min(edge) FROM boundaries WHERE stream=? AND reason='unknown'",
@@ -133,13 +138,13 @@ def compare_port(name, old, new, left, right, strict, context=2):
             if mismatch["confirmed"]:
                 mismatch["changed_bits"] = bit_changes(mismatch["bytes"])
     confirmed = bool((mismatch and mismatch["confirmed"])
-                     or (strict and timing and before_gaps(timing["edges"]))
+                     or (breach and before_gaps(breach["edges"]))
                      or any(k != "unknown" for k in growth))
     return dict(name=name, passed=not reasons, reasons=reasons, incomplete=incomplete, confirmed=confirmed,
                 incomplete_reasons=incomplete_reasons,
                 beats=[a["beats"],b["beats"]], bytes_per_cycle=rates, peak_stall=waits,
                 increased_findings=growth, first_excess=excess,
-                 first_timing_change=timing, first_mismatch=mismatch)
+                 first_timing_change=timing, timing_breach=breach, first_mismatch=mismatch)
 
 
 def first_divergence(results):
@@ -158,6 +163,8 @@ def first_divergence(results):
 
 
 def run(args):
+    if args.max_drift is not None and args.max_drift < 0:
+        raise ValueError("--max-drift must be nonnegative")
     if not 0 <= args.context <= 32:
         raise ValueError("--context must be between 0 and 32")
     mapping = json.loads(args.map.read_text(encoding="utf-8")) if args.map else None
@@ -173,7 +180,7 @@ def run(args):
         old = capture(args.baseline, left)
         new = capture(args.current, right)
         results = [compare_port(name, old.get(name), new.get(name), left.db, right.db,
-                                args.strict_timing, args.context) for name in sorted(old.keys() | new.keys())]
+                                args.strict_timing, args.context, args.max_drift) for name in sorted(old.keys() | new.keys())]
     for port in results:
         if "error" in port:
             port["reasons"] = ["comparison_error"]
@@ -219,6 +226,10 @@ def run(args):
             if timing:
                 print("  First timing change at beat", timing["beat"],
                       "edges", timing["edges"], "wait cycles", timing["waits"])
+            if p["timing_breach"]:
+                breach = p["timing_breach"]
+                print("  Timing budget exceeded at beat", breach["beat"], "limit", breach["limit"],
+                      "edges", breach["edges"], "wait cycles", breach["waits"])
             issue = p["first_mismatch"]
             if issue:
                 print("  First mismatch in" if issue["confirmed"] else "  Uncertain alignment in",
