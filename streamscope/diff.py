@@ -72,8 +72,10 @@ def compare_port(name, old, new, left, right, strict, context=2):
                       "unknown samples": stats["unknown"], "no transfers": not stats["beats"]}
         incomplete_reasons[side] = [key for key, active in conditions.items() if active]
     incomplete = any(incomplete_reasons.values())
-    failed = (incomplete or growth or mismatch or rates[1] < rates[0] or
-              waits[1] > waits[0] or (strict and timing))
+    gates = {"incomplete": incomplete, "finding_growth": growth, "transfer_mismatch": mismatch,
+             "throughput_drop": rates[1] < rates[0], "stall_growth": waits[1] > waits[0],
+             "timing_change": strict and timing}
+    reasons = [key for key, triggered in gates.items() if triggered]
     # An interrupted capture can lose a transaction and shift every later ordinal.
     gaps = [db.execute("SELECT min(edge) FROM boundaries WHERE stream=? AND reason='unknown'",
                        (name,)).fetchone()[0] for db in (left, right)]
@@ -104,7 +106,7 @@ def compare_port(name, old, new, left, right, strict, context=2):
     confirmed = bool((mismatch and mismatch["confirmed"])
                      or (strict and timing and before_gaps(timing["edges"]))
                      or any(k != "unknown" for k in growth))
-    return dict(name=name, passed=not failed, incomplete=incomplete, confirmed=confirmed,
+    return dict(name=name, passed=not reasons, reasons=reasons, incomplete=incomplete, confirmed=confirmed,
                 incomplete_reasons=incomplete_reasons,
                 beats=[a["beats"],b["beats"]], bytes_per_cycle=rates, peak_stall=waits,
                 increased_findings=growth, first_timing_change=timing, first_mismatch=mismatch)
@@ -142,8 +144,13 @@ def run(args):
         new = capture(args.current, right)
         results = [compare_port(name, old.get(name), new.get(name), left.db, right.db,
                                 args.strict_timing, args.context) for name in sorted(old.keys() | new.keys())]
+    for port in results:
+        if "error" in port:
+            port["reasons"] = ["comparison_error"]
+        failed = not port["passed"] and (port.get("confirmed") or not port.get("incomplete"))
+        port["verdict"] = verdict(failed, not port["passed"])
     passed = all(p["passed"] for p in results)
-    status = verdict(any(not p["passed"] and (p.get("confirmed") or not p.get("incomplete")) for p in results), not passed)
+    status = verdict(any(p["verdict"] == "FAIL" for p in results), not passed)
     first = first_divergence(results)
     if args.json:
         print(json.dumps(dict(passed=passed, verdict=status, streams=results,
@@ -159,7 +166,9 @@ def run(args):
                           f"0x{change['actual']:02x} (XOR 0x{change['expected'] ^ change['actual']:02x})")
 
         for p in results:
-            print("PASS" if p["passed"] else "INCONCLUSIVE" if p.get("incomplete") and not p.get("confirmed") else "FAIL", p["name"])
+            print(p["verdict"], p["name"])
+            if p["reasons"]:
+                print("  Gates", ", ".join(p["reasons"]))
             if "error" in p:
                 print(" ", p["error"])
                 continue

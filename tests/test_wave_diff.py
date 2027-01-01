@@ -263,3 +263,12 @@ $enddefinitions $end
         reasons = result["streams"][0]["incomplete_reasons"]
         self.assertEqual(reasons, {"baseline": [], "current": ["pending offer"]})
         self.assertIn("Incomplete current", self.run_diff())
+
+    def test_rate_gate_without_corruption(self):
+        beat = (1,1,1,1,15,1)
+        write_vcd(self.old, [beat])
+        write_vcd(self.new, [(1,0,1,0,15,0), beat])
+        port, = self.result()["streams"]
+        self.assertEqual(port["verdict"], "FAIL")
+        self.assertEqual(port["reasons"], ["throughput_drop"])
+        self.assertIsNone(port["first_mismatch"])
