@@ -272,3 +272,13 @@ $enddefinitions $end
         self.assertEqual(port["verdict"], "FAIL")
         self.assertEqual(port["reasons"], ["throughput_drop"])
         self.assertIsNone(port["first_mismatch"])
+
+    def test_first_excess_uses_baseline_count(self):
+        fault = [(1,1,0,1,15,1), (1,0,1,0,15,0)]
+        beat = (1,1,1,1,15,1)
+        write_vcd(self.old, fault + [beat])
+        write_vcd(self.new, fault * 2 + [beat])
+        port, = self.result()["streams"]
+        event = port["first_excess"]["withdrawn"]
+        self.assertEqual((event["edge"], event["tick"]), (4,35))
+        self.assertIn("Count exceeded baseline at edge 4", self.run_diff())

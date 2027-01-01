@@ -54,6 +54,15 @@ def compare_port(name, old, new, left, right, strict, context=2):
         return dict(name=name, passed=False, error="Missing active cycles")
     growth = {kind: n-old["counts"].get(kind, 0) for kind, n in new["counts"].items()
               if n > old["counts"].get(kind, 0)}
+    excess = {}
+    for kind in growth:
+        # Counts alone cannot identify which individual event is new.
+        row = right.execute(
+            "SELECT edge,tick,detail FROM protocol WHERE stream=? AND kind=? "
+            "ORDER BY edge LIMIT 1 OFFSET ?", (name, kind, old["counts"].get(kind, 0))
+        ).fetchone()
+        if row:
+            excess[kind] = dict(edge=row[0], tick=int(row[1]), detail=row[2])
     rates = [p["performance"]["data_bytes_per_cycle"] for p in (old,new)]
     waits = [a["longest"], b["longest"]]
     timing = mismatch = None
@@ -109,7 +118,8 @@ def compare_port(name, old, new, left, right, strict, context=2):
     return dict(name=name, passed=not reasons, reasons=reasons, incomplete=incomplete, confirmed=confirmed,
                 incomplete_reasons=incomplete_reasons,
                 beats=[a["beats"],b["beats"]], bytes_per_cycle=rates, peak_stall=waits,
-                increased_findings=growth, first_timing_change=timing, first_mismatch=mismatch)
+                increased_findings=growth, first_excess=excess,
+                 first_timing_change=timing, first_mismatch=mismatch)
 
 
 def first_divergence(results):
@@ -181,6 +191,10 @@ def run(args):
                         print("  Incomplete", side, "·", ", ".join(reasons))
             for kind, count in p["increased_findings"].items():
                 print(f"  {kind} findings +{count}")
+                event = p["first_excess"].get(kind)
+                if event:
+                    print("    Count exceeded baseline at edge", event["edge"],
+                          "tick", event["tick"], event["detail"])
             timing = p["first_timing_change"]
             if timing:
                 print("  First timing change at beat", timing["beat"],
