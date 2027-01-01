@@ -1,0 +1,63 @@
+"""Offline exports for two-capture comparisons."""
+from html import escape
+
+
+def save(path, content):
+    """Never overwrite captures or prior evidence."""
+    with path.open("x", encoding="utf-8") as target:
+        try:
+            target.write(content)
+            target.flush()
+        except OSError:
+            target.close()
+            path.unlink(missing_ok=True)
+            raise
+
+
+def table(headers, rows):
+    def cells(tag, values):
+        return "".join(f"<{tag}>{escape(str(v)) if v is not None else '—'}</{tag}>" for v in values)
+
+    body = "".join("<tr>" + cells("td", row) + "</tr>" for row in rows)
+    return ('<div class="scroll"><table><thead><tr>' + cells("th", headers)
+            + "</tr></thead><tbody>" + body + "</tbody></table></div>")
+
+
+STYLE = """
+*{box-sizing:border-box}body{margin:0;background:#eff4f7;color:#142f44;font:15px/1.55 system-ui}
+main{width:min(94%,1080px);margin:30px auto}header,article{border-radius:14px;padding:22px;margin:16px 0}
+header{background:#10283a;color:white}small{letter-spacing:.12em;color:#84dece}
+article{background:white;border:1px solid #d7e4ea}h1,h2,p{margin:6px 0;overflow-wrap:anywhere}
+h2{font-size:19px}b{color:#00635a}.FAIL{color:#a82c19}.INCONCLUSIVE{color:#825000}
+.scroll{overflow:auto;margin-top:14px}table{border-collapse:collapse;width:100%;white-space:nowrap}
+td,th{text-align:left;padding:8px 12px;border-bottom:1px solid #d7e4ea}
+td{font:14px monospace}th{background:#eaf3f5}summary{cursor:pointer;font-weight:600;padding:12px 0}
+"""
+
+
+def html_report(report):
+    parts = ['<!doctype html><html lang="en"><meta charset="utf-8">',
+             '<meta name="viewport" content="width=device-width,initial-scale=1">',
+             '<title>StreamScope · Capture comparison</title><style>', STYLE,
+             '</style><main><header><small>STREAMSCOPE / CAPTURE COMPARISON</small>',
+             '<h1>' + report["verdict"] + ' · Baseline vs current</h1>']
+    first = report["first_divergence"]
+    if first:
+        names = ", ".join(escape(site["name"]) for site in first["sites"])
+        parts.append(f'<p>Current edge {first["edge"]} · First confirmed paired mismatch · {names}</p>')
+    else:
+        parts.append("<p>No confirmed paired transfer mismatch. Check individual verdicts below.</p>")
+    parts.append("</header>")
+    for port in report["streams"]:
+        status = port["verdict"]
+        parts.append(f'<article><h2><b class="{status}">{status}</b> · {escape(port["name"])}</h2>')
+        if "error" in port:
+            parts.append("<p>" + escape(port["error"]) + "</p>")
+        else:
+            parts.append("<p>" + escape(", ".join(port["reasons"]).replace("_", " ")) + "</p>")
+            parts.append(table(["Metric", "Baseline", "Current"], [
+                ["Accepted transfers", *port["beats"]],
+                ["Data bytes per cycle", *port["bytes_per_cycle"]],
+                ["Peak stall (cycles)", *port["peak_stall"]]]))
+        parts.append("</article>")
+    return "".join(parts) + "</main></html>"

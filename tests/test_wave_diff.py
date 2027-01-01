@@ -321,3 +321,18 @@ $enddefinitions $end
         self.assertEqual(traffic["current"]["peak_edges"], [1,2])
         self.assertEqual(traffic["current"]["data_bytes"], 4)
         self.assertIn("Peak stall edges 1 2", self.run_diff())
+
+    def test_html_comparison(self):
+        write_vcd(self.old, demo(True))
+        write_vcd(self.new, demo(False))
+        page = self.old.with_suffix(".html")
+        result = json.loads(self.run_diff("--json", "--html", str(page)))
+        self.assertEqual(result["verdict"], "FAIL")
+        markup = page.read_text(encoding="utf-8")
+        self.assertIn("top.m_axis", markup)
+        self.assertIn("Current edge 8", markup)
+        self.assertNotIn("<script", markup)
+        from streamscope.diff_reports import save
+        with self.assertRaises(FileExistsError):
+            save(page, "overwrite")
+        self.assertEqual(page.read_text(encoding="utf-8"), markup)

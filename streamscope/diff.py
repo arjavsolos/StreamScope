@@ -196,9 +196,12 @@ def run(args):
     passed = all(p["passed"] for p in results)
     status = verdict(any(p["verdict"] == "FAIL" for p in results), not passed)
     first = first_divergence(results)
+    report = dict(passed=passed, verdict=status, streams=results, first_divergence=first)
+    if args.html:
+        from .diff_reports import html_report, save
+        save(args.html, html_report(report))
     if args.json:
-        print(json.dumps(dict(passed=passed, verdict=status, streams=results,
-                              first_divergence=first)))
+        print(json.dumps(report))
     else:
         if first:
             print("First confirmed paired transfer mismatch at current edge", first["edge"])
