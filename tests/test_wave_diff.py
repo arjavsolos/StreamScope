@@ -311,3 +311,13 @@ $enddefinitions $end
         port, = json.loads(self.run_diff("--json", "--max-drift", "1"))["streams"]
         self.assertEqual(port["first_timing_change"]["beat"], 1)
         self.assertEqual(port["timing_breach"]["beat"], 2)
+
+    def test_pressure_edges(self):
+        beat, stall = (1,1,1,1,15,42), (1,1,0,1,15,42)
+        write_vcd(self.old, [beat])
+        write_vcd(self.new, [stall, stall, beat])
+        traffic = self.result()["streams"][0]["traffic"]
+        self.assertIsNone(traffic["baseline"]["peak_edges"])
+        self.assertEqual(traffic["current"]["peak_edges"], [1,2])
+        self.assertEqual(traffic["current"]["data_bytes"], 4)
+        self.assertIn("Peak stall edges 1 2", self.run_diff())

@@ -65,6 +65,13 @@ def compare_port(name, old, new, left, right, strict, context=2, max_drift=None)
             excess[kind] = dict(edge=row[0], tick=int(row[1]), detail=row[2])
     rates = [p["performance"]["data_bytes_per_cycle"] for p in (old,new)]
     waits = [a["longest"], b["longest"]]
+    traffic = {}
+    for side, port in (("baseline", old), ("current", new)):
+        stats, perf = port["stats"], port["performance"]
+        start = perf["longest_stall_start"]
+        traffic[side] = dict(active_cycles=stats["cycles"], data_bytes=perf["data_bytes"],
+                             stalled=stats["stalled"], ready_without_valid=perf["ready_without_valid"],
+                             peak_edges=[start, start + stats["longest"] - 1] if start else None)
     timing = mismatch = breach = None
     drift_limit = 0 if strict else max_drift
     resets = iter(left.execute(
@@ -141,7 +148,7 @@ def compare_port(name, old, new, left, right, strict, context=2, max_drift=None)
                      or (breach and before_gaps(breach["edges"]))
                      or any(k != "unknown" for k in growth))
     return dict(name=name, passed=not reasons, reasons=reasons, incomplete=incomplete, confirmed=confirmed,
-                incomplete_reasons=incomplete_reasons,
+                incomplete_reasons=incomplete_reasons, traffic=traffic,
                 beats=[a["beats"],b["beats"]], bytes_per_cycle=rates, peak_stall=waits,
                 increased_findings=growth, first_excess=excess,
                  first_timing_change=timing, timing_breach=breach, first_mismatch=mismatch)
@@ -212,6 +219,13 @@ def run(args):
             for key in ("beats", "bytes_per_cycle", "peak_stall"):
                 before, after = p[key]
                 print(" ", key.replace("_"," "), before, "→", after)
+            if {"throughput_drop", "stall_growth"}.intersection(p["reasons"]):
+                for side, counts in p["traffic"].items():
+                    print(" ", side, counts["data_bytes"], "data bytes in", counts["active_cycles"],
+                          "active cycles · stalled", counts["stalled"],
+                          "· ready without valid", counts["ready_without_valid"])
+                    if counts["peak_edges"]:
+                        print("    Peak stall edges", *counts["peak_edges"])
             if p["incomplete"]:
                 for side, reasons in p["incomplete_reasons"].items():
                     if reasons:
