@@ -290,3 +290,15 @@ $enddefinitions $end
         row = self.result()["first_divergence"]["sites"][0]["current"]
         self.assertEqual((row["beat"], row["packet"], row["packet_beat"]), (3,2,2))
         self.assertIn("Captured packet 2 beat 2", self.run_diff())
+
+    def test_cross_reset_alignment(self):
+        beat, reset, idle = (1,1,1,1,15,1), (0,0,0,0,0,0), (1,0,1,0,15,0)
+        for a, b in ((beat, idle), (idle, beat)):
+            write_vcd(self.old, [a, reset, b])
+            write_vcd(self.new, [b, reset, a])
+            report = self.result()
+            self.assertEqual(report["verdict"], "FAIL")
+            self.assertIsNone(report["first_divergence"])
+            self.assertEqual(report["streams"][0]["first_mismatch"]["reset_edge"], 2)
+            self.old.unlink()
+            self.new.unlink()

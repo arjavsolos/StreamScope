@@ -66,6 +66,9 @@ def compare_port(name, old, new, left, right, strict, context=2):
     rates = [p["performance"]["data_bytes_per_cycle"] for p in (old,new)]
     waits = [a["longest"], b["longest"]]
     timing = mismatch = None
+    resets = iter(left.execute(
+        "SELECT edge FROM boundaries WHERE stream=? AND reason='reset' ORDER BY edge", (name,)))
+    boundary = next(resets, None)
     previous_packet = [None, None]
     packet_beats = [0, 0]
     for x, y in zip_longest(rows(left, name), rows(right, name)):
@@ -75,6 +78,14 @@ def compare_port(name, old, new, left, right, strict, context=2):
                 previous_packet[i] = row[1]
         if x and y and timing is None and (x[2], x[4]) != (y[2], y[4]):
             timing = dict(beat=x[0], edges=[x[2],y[2]], waits=[x[4],y[4]])
+        if x and y:
+            while boundary and boundary[0] < min(x[2], y[2]):
+                boundary = next(resets, None)
+            if boundary and boundary[0] < max(x[2], y[2]):
+                # Different reset intervals cannot be paired, even for identical words.
+                mismatch = dict(fields=["reset interval"], reset_edge=boundary[0],
+                                baseline=evidence(x), current=evidence(y))
+                break
         if x is None or y is None or x[5:] != y[5:]:
             fields = ([k for k,u,v in zip(FIELDS, x[5:], y[5:]) if u != v]
                       if x and y else ["transfer count"])
@@ -106,7 +117,7 @@ def compare_port(name, old, new, left, right, strict, context=2):
         baseline, current = mismatch["baseline"], mismatch["current"]
         mismatch["confirmed"] = before_gaps([baseline and baseline["edge"],
                                              current and current["edge"]])
-        if baseline and current and mismatch["confirmed"]:
+        if baseline and current and mismatch["confirmed"] and "reset_edge" not in mismatch:
             mismatch["protocol"] = {
                 "baseline": protocol_window(left, name, baseline),
                 "current": protocol_window(right, name, current),
@@ -136,7 +147,7 @@ def first_divergence(results):
     first = None
     for port in results:
         issue = port.get("first_mismatch")
-        if not issue or not issue["confirmed"] or not issue["baseline"] or not issue["current"]:
+        if not issue or "reset_edge" in issue or not issue["confirmed"] or not issue["baseline"] or not issue["current"]:
             continue
         edge = issue["current"]["edge"]
         if first is None or edge < first["edge"]:
@@ -212,6 +223,8 @@ def run(args):
             if issue:
                 print("  First mismatch in" if issue["confirmed"] else "  Uncertain alignment in",
                       ", ".join(issue["fields"]))
+                if "reset_edge" in issue:
+                    print("   Transfer ordinals cross reset at edge", issue["reset_edge"])
                 if "changed_bits" in issue:
                     bits = issue["changed_bits"]
                     if not any(bits.values()):
