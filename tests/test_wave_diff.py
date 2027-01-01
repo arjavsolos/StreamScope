@@ -336,3 +336,16 @@ $enddefinitions $end
         with self.assertRaises(FileExistsError):
             save(page, "overwrite")
         self.assertEqual(page.read_text(encoding="utf-8"), markup)
+
+    def test_offline_evidence(self):
+        write_vcd(self.old, demo(True))
+        write_vcd(self.new, demo(False))
+        report = self.result()
+        from streamscope.diff_reports import html_report
+        report["streams"][0]["name"] = "<script>alert(1)</script>"
+        page = html_report(report)
+        self.assertNotIn("<script>", page)
+        for needle in ("&lt;script&gt;", "0x28", "0x29", "XOR", "payload", "Nearby transfers"):
+            self.assertIn(needle, page)
+        self.assertNotIn("Nearby transfers", html_report(json.loads(
+            self.run_diff("--json", "--context", "0"))))

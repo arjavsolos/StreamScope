@@ -59,5 +59,52 @@ def html_report(report):
                 ["Accepted transfers", *port["beats"]],
                 ["Data bytes per cycle", *port["bytes_per_cycle"]],
                 ["Peak stall (cycles)", *port["peak_stall"]]]))
+            parts.extend(details(port))
         parts.append("</article>")
     return "".join(parts) + "</main></html>"
+
+
+def details(port):
+    for side, causes in port["incomplete_reasons"].items():
+        if causes:
+            yield f"<p>Incomplete {side} · {escape(', '.join(causes))}</p>"
+    for kind, count in port["increased_findings"].items():
+        event = port["first_excess"].get(kind)
+        where = f' · count exceeded baseline at edge {event["edge"]}' if event else ""
+        yield f"<p>{escape(kind)} +{count}{where}</p>"
+    timing = port["timing_breach"] or port["first_timing_change"]
+    if timing:
+        label = "Timing budget exceeded" if port["timing_breach"] else "First timing change"
+        yield f'<p>{label} · beat {timing["beat"]} · edges {timing["edges"]} · waits {timing["waits"]}</p>'
+    issue = port["first_mismatch"]
+    if not issue:
+        return
+    title = "First mismatch" if issue["confirmed"] else "Uncertain alignment"
+    yield f'<h3>{title} · {escape(", ".join(issue["fields"]))}</h3>'
+    if "reset_edge" in issue:
+        yield f'<p>Different reset intervals at edge {issue["reset_edge"]}. Values are unpaired.</p>'
+    keys = ("beat", "packet", "edge", "tick", "wait", "data", "keep", "strb", "last", "tid", "dest", "user")
+    focus, nearby = [], []
+    for side in ("baseline", "current"):
+        center = issue[side]
+        if center:
+            focus.append([side, *(center[k] for k in keys)])
+        else:
+            yield f"<p>No corresponding {side} transfer.</p>"
+        for direction, rows in issue.get("context", {}).get(side, {}).items():
+            nearby.extend([side, direction, *(row[k] for k in keys)] for row in rows)
+    yield table(["Capture", *keys], focus)
+    if issue["confirmed"] and issue.get("bytes"):
+        yield table(["Lane", "Baseline", "Current", "XOR"], [
+            [c["lane"], hex(c["expected"]), hex(c["actual"]), hex(c["expected"] ^ c["actual"])]
+            for c in issue["bytes"]])
+    for side, window in issue.get("protocol", {}).items():
+        for event in window["findings"]:
+            yield (f'<p>{side} · edge {event["edge"]} · {escape(event["kind"])} · '
+                   f'{escape(event["detail"])}</p>')
+        if window["truncated"]:
+            yield f"<p>Additional {side} findings omitted.</p>"
+    if nearby:
+        yield "<details><summary>Nearby transfers</summary>"
+        yield table(["Capture", "Position", *keys], nearby)
+        yield "</details>"
