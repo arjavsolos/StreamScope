@@ -253,3 +253,13 @@ $enddefinitions $end
         port, = self.result()["streams"]
         self.assertEqual(port["first_timing_change"]["edges"], [1,2])
         self.assertEqual(port["first_mismatch"]["fields"], ["data"])
+
+    def test_pending_side(self):
+        beat = (1,1,1,1,15,1)
+        write_vcd(self.old, [beat])
+        write_vcd(self.new, [beat, (1,1,0,1,15,2)])
+        result = self.result()
+        self.assertEqual(result["verdict"], "INCONCLUSIVE")
+        reasons = result["streams"][0]["incomplete_reasons"]
+        self.assertEqual(reasons, {"baseline": [], "current": ["pending offer"]})
+        self.assertIn("Incomplete current", self.run_diff())

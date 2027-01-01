@@ -65,7 +65,13 @@ def compare_port(name, old, new, left, right, strict, context=2):
                       if x and y else ["transfer count"])
             mismatch = dict(fields=fields, baseline=evidence(x), current=evidence(y))
             break
-    incomplete = bool(old["open_packet"] or new["open_packet"] or old["pending"] or new["pending"] or a["unknown"] or b["unknown"] or not a["beats"] or not b["beats"])
+    incomplete_reasons = {}
+    for side, port in (("baseline", old), ("current", new)):
+        stats = port["stats"]
+        conditions = {"open packet": port["open_packet"], "pending offer": port["pending"],
+                      "unknown samples": stats["unknown"], "no transfers": not stats["beats"]}
+        incomplete_reasons[side] = [key for key, active in conditions.items() if active]
+    incomplete = any(incomplete_reasons.values())
     failed = (incomplete or growth or mismatch or rates[1] < rates[0] or
               waits[1] > waits[0] or (strict and timing))
     # An interrupted capture can lose a transaction and shift every later ordinal.
@@ -99,6 +105,7 @@ def compare_port(name, old, new, left, right, strict, context=2):
                      or (strict and timing and before_gaps(timing["edges"]))
                      or any(k != "unknown" for k in growth))
     return dict(name=name, passed=not failed, incomplete=incomplete, confirmed=confirmed,
+                incomplete_reasons=incomplete_reasons,
                 beats=[a["beats"],b["beats"]], bytes_per_cycle=rates, peak_stall=waits,
                 increased_findings=growth, first_timing_change=timing, first_mismatch=mismatch)
 
@@ -160,7 +167,9 @@ def run(args):
                 before, after = p[key]
                 print(" ", key.replace("_"," "), before, "→", after)
             if p["incomplete"]:
-                print("  Inconclusive comparison. Unfinished traffic, unknown samples or no accepted transfers.")
+                for side, reasons in p["incomplete_reasons"].items():
+                    if reasons:
+                        print("  Incomplete", side, "·", ", ".join(reasons))
             for kind, count in p["increased_findings"].items():
                 print(f"  {kind} findings +{count}")
             timing = p["first_timing_change"]
