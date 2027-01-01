@@ -245,3 +245,11 @@ $enddefinitions $end
         self.assertFalse(issue["confirmed"])
         self.assertNotIn("protocol", issue)
         self.assertNotIn("changed_bits", issue)
+
+    def test_simultaneous_changes(self):
+        idle = (1,0,1,0,15,0)
+        write_vcd(self.old, [(1,1,1,1,15,1), idle])
+        write_vcd(self.new, [idle, (1,1,1,1,15,2)])
+        port, = self.result()["streams"]
+        self.assertEqual(port["first_timing_change"]["edges"], [1,2])
+        self.assertEqual(port["first_mismatch"]["fields"], ["data"])

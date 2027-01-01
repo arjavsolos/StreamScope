@@ -58,13 +58,13 @@ def compare_port(name, old, new, left, right, strict, context=2):
     waits = [a["longest"], b["longest"]]
     timing = mismatch = None
     for x, y in zip_longest(rows(left, name), rows(right, name)):
+        if x and y and timing is None and (x[2], x[4]) != (y[2], y[4]):
+            timing = dict(beat=x[0], edges=[x[2],y[2]], waits=[x[4],y[4]])
         if x is None or y is None or x[5:] != y[5:]:
             fields = ([k for k,u,v in zip(FIELDS, x[5:], y[5:]) if u != v]
                       if x and y else ["transfer count"])
             mismatch = dict(fields=fields, baseline=evidence(x), current=evidence(y))
             break
-        if timing is None and (x[2], x[4]) != (y[2], y[4]):
-            timing = dict(beat=x[0], edges=[x[2],y[2]], waits=[x[4],y[4]])
     incomplete = bool(old["open_packet"] or new["open_packet"] or old["pending"] or new["pending"] or a["unknown"] or b["unknown"] or not a["beats"] or not b["beats"])
     failed = (incomplete or growth or mismatch or rates[1] < rates[0] or
               waits[1] > waits[0] or (strict and timing))
